@@ -1403,7 +1403,7 @@
     <string name="community_what">¿Qué hay en la vía?</string>
     <string name="community_where_now">Se publica donde estás, sin nombre ni cuenta</string>
     <string name="community_no_fix">Aún no se conoce tu ubicación</string>
-    <string name="community_detail_hint">Elige un detalle o se envía tal cual</string>
+    <string name="community_detail_hint">Elige un detalle opcional y toca Enviar para confirmar.</string>
     <string name="community_send">Enviar</string>
     <string name="community_back">Atrás</string>
     <string name="community_still_there">Sigue ahí</string>
@@ -1436,10 +1436,10 @@
     <string name="community_ahead">%1$s a %2$s</string>
     <string name="community_ahead_spoken">%1$s reportado a %2$s</string>
     <string name="community_consent_title">Reportes de la comunidad</string>
-    <string name="community_consent_body">Tu reporte se muestra a otros conductores en Astian Maps y en maps.astian.org, con su tipo, lugar, dirección y hora, hasta que caduca. No lleva nombre ni cuenta: la app usa un código aleatorio que cambia cada día, solo para evitar abusos. Puedes desactivar los reportes en Ajustes, Navegación.</string>
+    <string name="community_consent_body">Tu reporte se muestra a otros conductores en Astian Maps con su tipo, lugar, tramo de calle afectado, dirección y hora hasta que caduca. No lleva nombre ni cuenta. Un código aleatorio cambia cada día para evitar abusos. Puedes desactivar los reportes en Ajustes, Navegación.</string>
     <string name="community_consent_ok">Entendido</string>
     <string name="settings_community">Reportes de la comunidad</string>
-    <string name="settings_community_hint">Policía, accidentes, peligros y tráfico que reportan otros conductores, en el mapa y avisados mientras conduces, y un botón para reportarlos tú. Para traerlos se envía al servidor de Astian la zona alrededor del mapa. Desactivado, no se envía nada.</string>
+    <string name="settings_community_hint">Reporta novedades desde el mapa y recibe los reportes de otros conductores en tiempo real. Las alertas viales y los avisos de voz se activan en modo de conducción o navegación en coche. Desactivar esta opción detiene ambas fuentes.</string>
     <string name="community_sending">Enviando reporte…</string>
     <string name="community_voting">Enviando respuesta…</string>
     <string name="community_withdrawing">Retirando reporte…</string>
@@ -1448,4 +1448,23 @@
     <string name="community_connection_failed">Sin conexión. Inténtalo de nuevo.</string>
     <string name="community_expired">Este reporte ya venció.</string>
     <string name="community_forbidden">Esta acción no está permitida.</string>
+    <string name="community_get_location">Usar mi ubicación</string>
+    <string name="road_alerts_loading">Cargando alertas viales…</string>
+    <string name="road_alerts_live">%1$d alertas viales cercanas</string>
+    <string name="road_alerts_empty">Sin alertas activas reportadas cerca</string>
+    <string name="road_alerts_unavailable">Alertas en vivo no disponibles. Toca para reintentar.</string>
+    <string name="community_realtime_connected">Reportes en tiempo real</string>
+    <string name="community_realtime_connecting">Conectando reportes…</string>
+    <string name="road_alerts_title">Alertas de la vía</string>
+    <string name="road_alerts_disabled">Desactivadas · actívalas cuando quieras</string>
+    <string name="road_alerts_on_your_way">En tu camino</string>
+    <string name="road_alerts_nearby">Cerca de ti</string>
+    <string name="road_alerts_start_driving">Iniciar conducción</string>
+    <string name="road_alerts_setting_hint">Activas por defecto al conducir. Puedes desactivarlas aquí o directamente en el mapa.</string>
+    <plurals name="road_alerts_count"><item quantity="one">1 alerta cercana</item><item quantity="other">%d alertas cercanas</item></plurals>
+    <string name="road_alerts_cached">Alertas guardadas · actualización pendiente</string>
+    <string name="road_alerts_retry_wait">Próximo intento en %d s</string>
+    <string name="road_alerts_delay">+%d min de demora</string>
+    <string name="road_alerts_checked">Consultado hace %d s</string>
+    <string name="community_simulation_read_only">Simulación de viaje: no se pueden enviar reportes desde una posición simulada.</string>
 </resources>

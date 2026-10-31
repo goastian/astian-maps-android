@@ -1600,7 +1600,7 @@
     <string name="community_what">What\'s on the road?</string>
     <string name="community_where_now">Shared at your location, with no name or account</string>
     <string name="community_no_fix">Your location is not known yet</string>
-    <string name="community_detail_hint">Pick a detail, or it is sent as it is</string>
+    <string name="community_detail_hint">Choose an optional detail, then tap Send to confirm.</string>
     <string name="community_send">Send</string>
     <string name="community_back">Back</string>
     <string name="community_still_there">Still there</string>
@@ -1633,10 +1633,10 @@
     <string name="community_ahead">%1$s in %2$s</string>
     <string name="community_ahead_spoken">%1$s reported in %2$s</string>
     <string name="community_consent_title">Community reports</string>
-    <string name="community_consent_body">Your report is shown to other drivers in Astian Maps and on maps.astian.org, with its type, spot, direction and time, until it expires. It carries no name or account: the app uses a random code that changes every day, only to stop abuse. You can turn reports off in Settings, Navigation.</string>
+    <string name="community_consent_body">Your report is shown to other drivers in Astian Maps with its type, spot, short affected road segment, direction and time until it expires. It carries no name or account. A random code changes daily to limit abuse. You can turn reports off in Settings, Navigation.</string>
     <string name="community_consent_ok">Got it</string>
     <string name="settings_community">Community reports</string>
-    <string name="settings_community_hint">Police, crashes, hazards and traffic that other drivers report, on the map and announced while you drive, and a button to report them yourself. The area around the map is sent to Astian\'s server to fetch them. Off, nothing is sent.</string>
+    <string name="settings_community_hint">Report road incidents from the map and receive other drivers’ reports in real time. Live road alerts and spoken warnings activate during driving mode or car navigation. Turning this off stops both feeds.</string>
     <string name="community_sending">Sending report…</string>
     <string name="community_voting">Sending response…</string>
     <string name="community_withdrawing">Withdrawing report…</string>
@@ -1645,4 +1645,23 @@
     <string name="community_connection_failed">No connection. Try again.</string>
     <string name="community_expired">This report has expired.</string>
     <string name="community_forbidden">This action is not allowed.</string>
+    <string name="community_get_location">Use my location</string>
+    <string name="road_alerts_loading">Loading road alerts…</string>
+    <string name="road_alerts_live">%1$d nearby road alerts</string>
+    <string name="road_alerts_empty">No live alerts reported nearby</string>
+    <string name="road_alerts_unavailable">Live alerts unavailable. Tap to retry.</string>
+    <string name="community_realtime_connected">Reports live</string>
+    <string name="community_realtime_connecting">Connecting reports…</string>
+    <string name="road_alerts_title">Road alerts</string>
+    <string name="road_alerts_disabled">Off · turn on whenever you need</string>
+    <string name="road_alerts_on_your_way">On your way</string>
+    <string name="road_alerts_nearby">Nearby</string>
+    <string name="road_alerts_start_driving">Start driving</string>
+    <string name="road_alerts_setting_hint">On by default during driving. Turn off here or directly on the map.</string>
+    <plurals name="road_alerts_count"><item quantity="one">1 nearby alert</item><item quantity="other">%d nearby alerts</item></plurals>
+    <string name="road_alerts_cached">Saved alerts · awaiting update</string>
+    <string name="road_alerts_retry_wait">Next attempt in %d s</string>
+    <string name="road_alerts_delay">+%d min delay</string>
+    <string name="road_alerts_checked">Checked %d s ago</string>
+    <string name="community_simulation_read_only">Trip simulation: reports cannot be sent from a simulated position.</string>
 </resources>
