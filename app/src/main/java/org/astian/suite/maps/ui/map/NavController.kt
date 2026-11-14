@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * The nav side of the map screen, carved out of MapViewModel (issue #417, refactor 3, step 1):
@@ -90,6 +91,9 @@ internal class NavController(
     private var resumeDest: LatLng? = null   // stashed target for resumeNav() after maybeOfferResume()
     private var resumeMode: TravelMode = TravelMode.DRIVE
     private var lastNavHeartbeatMs = 0L       // last time we refreshed the persisted-nav "at" timestamp (see MapViewModel.NAV_HEARTBEAT_MS)
+    private var navRoutesJob: Job? = null
+    private var navRoutesBatch: NavSession.ManualRoutes? = null
+    private var lastManualRoutesMs = 0L
     private val speeding = org.astian.suite.maps.core.nav.SpeedingAlerts()
 
     private var drProgressM = Double.NaN
@@ -117,6 +121,12 @@ internal class NavController(
                 // so the later Done → stopNav → finishTrip is a harmless no-op.
                 val justArrived = ns.arrived && !_state.value.arrived
                 val navStarted = ns.navigating && !_state.value.navigating
+                val changedCourse = ns.route?.polyline !== _state.value.activeRoute?.polyline
+                if (navStarted || changedCourse) lastManualRoutesMs = 0L
+                if (!ns.navigating || ns.arrived) {
+                    navRoutesJob?.cancel()
+                    navRoutesBatch = null
+                }
                 // Record LIVE route swaps (reroute / accepted faster route) into the active trip
                 // as a new RP/RD/M block at the current fix position - without this the saved trip
                 // held only the start route while the drive continued on another, and a replay/
@@ -190,6 +200,11 @@ internal class NavController(
                         nav = ns.nav,
                         maneuverText = ns.maneuverText,
                         activeRoute = if (ns.navigating && ns.route != null) ns.route else it.activeRoute,
+                        navRoutesOpen = it.navRoutesOpen && ns.navigating && !ns.arrived,
+                        navRouteChoices = if (ns.navigating && !ns.arrived && !changedCourse) it.navRouteChoices else emptyList(),
+                        navCurrentChoice = if (changedCourse || !ns.navigating) -1 else it.navCurrentChoice,
+                        navRoutesCheckedAtMs = if (changedCourse || !ns.navigating) 0 else it.navRoutesCheckedAtMs,
+                        navRoutesLoading = it.navRoutesLoading && ns.navigating && !ns.arrived,
                         fasterRoute = ns.fasterRoute,
                         fasterSavingSeconds = ns.fasterSavingSeconds,
                         arrivedLabel = ns.destinationLabel,
@@ -390,9 +405,11 @@ internal class NavController(
      *  Reuses the replay machinery wholesale (hermetic nav, puck physics, camera, voice); the synthetic
      *  fixes are clean (monotonic time, real speed/bearing) so they skip the outlier/standstill gating a
      *  recorded trace needs. Ends like a replay: live GPS resumes, the route/dot reset. */
-    private fun startDemoDrive(route: org.astian.suite.maps.core.model.Route) {
+    private suspend fun startDemoDrive(route: org.astian.suite.maps.core.model.Route) {
         val dest = host.destination ?: route.polyline.lastOrNull() ?: return
-        val fixes = org.astian.suite.maps.core.location.DemoTrace.fromRoute(route)
+        val fixes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            org.astian.suite.maps.core.location.DemoTrace.fromRoute(route)
+        }
         if (fixes.size < 2) { host.flashStatus(appContext.getString(R.string.mapvm_no_track_to_replay)); return }
         beginDriveTrace(route)
         replayJob?.cancel()
@@ -407,6 +424,7 @@ internal class NavController(
                 val engine = _state.value.selectedEngine?.packageName
                 host.neuralSynthFor(engine)?.let { voice.neural = it }
                 navSession.replayMode = true
+                navSession.demoMode = true
                 // Pass the REAL travel mode: haptics are per-mode (bike buzzes by default, driving
                 // doesn't), so a demo of a bike route must buzz like the real ride would. And the
                 // stops (2026-09-14): a demo used to start the session without them, so per-stop
@@ -427,7 +445,7 @@ internal class NavController(
                 var trace = fixes
                 while (true) {
                     var replanned: org.astian.suite.maps.core.model.Route? = null
-                    locationProvider.replay(trace, speedup = demoSpeedup()).takeWhile { replanned == null }.collect { loc ->
+                    locationProvider.replay(trace, speed = { demoSpeedup() }, startAt = 0).takeWhile { replanned == null }.collect { loc ->
                         if (replayJob !== coroutineContext[Job]) return@collect // superseded
                         // Ended somewhere else (the car's End button): the trace stops with the drive.
                         if (navSession.state.value.navigating) sawNav = true
@@ -450,13 +468,17 @@ internal class NavController(
                     }
                     val next = replanned ?: break
                     driven = next
-                    trace = org.astian.suite.maps.core.location.DemoTrace.fromRoute(next, startMps = (_state.value.mySpeed ?: 0f).toDouble().coerceAtLeast(1.0))
+                    val startSpeed=(_state.value.mySpeed ?: 0f).toDouble().coerceAtLeast(1.0)
+                    trace = withContext(Dispatchers.Default) {
+                        org.astian.suite.maps.core.location.DemoTrace.fromRoute(next,startMps=startSpeed)
+                    }
                     if (trace.size < 2) break
                 }
             } finally {
                 if (replayJob === coroutineContext[Job]) {
                     replayJob = null
                     navSession.replayMode = false
+                    navSession.demoMode = false
                     // A demo that drove to its end stops on the arrival card, as a real drive
                     // does, and Done ends it through stopNav. One that was ended early is torn
                     // down here.
@@ -647,6 +669,95 @@ internal class NavController(
      *  the Re-center button up, which glides straight back into the follow. The view layer does the
      *  actual bounds fit off MapScreen's overview tick. */
     fun navOverview() = _state.update { it.copy(navCameraDetached = true, previewStepIndex = null, inNavOverview = true) }
+
+    fun toggleNavRoutes() {
+        val s = _state.value
+        if (!s.navigating || s.arrived || s.travelMode != TravelMode.DRIVE || (s.replaying && !s.demoDriving)) return
+        if (s.navRoutesOpen) {
+            navRoutesJob?.cancel()
+            _state.update { it.copy(navRoutesOpen = false, navRoutesLoading = false) }
+            recenterNav()
+        } else {
+            _state.update { it.copy(navRoutesOpen = true, navRoutesMessage = NavRoutesMessage.NONE,
+                navRoutesOverviewTick = it.navRoutesOverviewTick+1) }
+            navOverview()
+            refreshNavRoutes(frame = true)
+        }
+    }
+
+    fun refreshNavRoutes(optimal: Boolean = false, automatic: Boolean = false, frame: Boolean = false) {
+        val s = _state.value
+        if (!s.navigating || s.arrived || s.navPaused || s.travelMode != TravelMode.DRIVE ||
+            (s.replaying && !s.demoDriving) || navRoutesJob?.isActive == true ||
+            (automatic && !navSession.liveRechecks)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastManualRoutesMs != 0L && now-lastManualRoutesMs < 10_000) {
+            val recent = navRoutesBatch?.takeIf { navSession.manualRoutesCurrent(it) }
+            if (optimal && recent != null) beginNavRouteSelection(recent, 0, true)
+            else if (!automatic && recent == null) host.flashStatus(appContext.getString(R.string.nav_routes_retry_short))
+            return
+        }
+        lastManualRoutesMs = now
+        _state.update { it.copy(navRoutesLoading = true, navRoutesMessage = NavRoutesMessage.NONE) }
+        navRoutesJob = scope.launch {
+            try {
+                val batch = navSession.findManualRoutes()
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (!_state.value.navigating || _state.value.arrived) return@launch
+                if (batch == null || batch.routes.isEmpty()) {
+                    _state.update { it.copy(navRouteChoices = emptyList(), navRoutesMessage = NavRoutesMessage.UNAVAILABLE) }
+                    return@launch
+                }
+                navRoutesBatch = batch
+                val current = _state.value.activeRoute
+                val same = withContext(Dispatchers.Default) { batch.routes.indexOfFirst { r ->
+                    current != null && org.astian.suite.maps.core.nav.NavigationRouteChoices.sameCourse(current, r)
+                } }
+                if (!navSession.manualRoutesCurrent(batch)) {
+                    _state.update { it.copy(navRouteChoices = emptyList(), navRoutesMessage = NavRoutesMessage.STALE) }
+                    return@launch
+                }
+                _state.update { it.copy(navRouteChoices = batch.routes, navCurrentChoice = same,
+                    navRoutesCheckedAtMs = System.currentTimeMillis(),
+                    navRoutesOverviewTick = it.navRoutesOverviewTick + if (frame) 1 else 0) }
+                if (optimal) applyNavRoute(batch, 0, true)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _state.update { it.copy(navRouteChoices = emptyList(), navRoutesMessage = NavRoutesMessage.UNAVAILABLE) } }
+            finally {
+                if (navRoutesJob === coroutineContext[Job]) _state.update { it.copy(navRoutesLoading = false) }
+            }
+        }
+    }
+
+    fun selectNavRoute(index: Int) {
+        if (navRoutesJob?.isActive == true || !_state.value.navRoutesOpen) return
+        val batch = navRoutesBatch ?: return
+        beginNavRouteSelection(batch, index, false)
+    }
+
+    private fun beginNavRouteSelection(batch: NavSession.ManualRoutes, index: Int, optimal: Boolean) {
+        _state.update { it.copy(navRoutesLoading = true, navRoutesMessage = NavRoutesMessage.NONE) }
+        navRoutesJob = scope.launch {
+            try { applyNavRoute(batch, index, optimal) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { _state.update { it.copy(navRoutesMessage = NavRoutesMessage.UNAVAILABLE) } }
+            finally {
+                if (navRoutesJob === coroutineContext[Job]) _state.update { it.copy(navRoutesLoading = false) }
+            }
+        }
+    }
+
+    private suspend fun applyNavRoute(batch: NavSession.ManualRoutes, index: Int, optimal: Boolean) {
+        if (navSession.selectManualRoute(batch, index, optimal)) {
+            navRoutesBatch = null
+            _state.update { it.copy(navRoutesOpen = false, navRouteChoices = emptyList(), navRoutesMessage = NavRoutesMessage.NONE) }
+            recenterNav()
+            host.flashStatus(appContext.getString(R.string.nav_routes_applied))
+        } else {
+            navRoutesBatch = null
+            _state.update { it.copy(navRouteChoices = emptyList(), navRoutesMessage = NavRoutesMessage.STALE) }
+        }
+    }
 
     /** The in-nav compass button: toggle the follow camera between heading-up and north-up.
      *  "Keep north up" holds it north-up. */

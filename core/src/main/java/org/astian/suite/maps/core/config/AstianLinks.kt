@@ -62,9 +62,7 @@ object AstianLinks {
         // plain data only (see CalibrationPolicy). Not derived from SITE on purpose: it is a
         // separate address from CALIBRATION_MIRROR, which stays a signed copy.
         CALIBRATION_WEB to "https://maps.astian.org/calibration.json",
-        // Astian's own API (services/api in the monorepo), which holds the community reports. Not
-        // deployed yet: a dev build points at a workstation with -PcommunityApiUrl (adb reverse).
-        COMMUNITY_API to "https://api.maps.astian.org/v1",
+        COMMUNITY_API to RoadReportsConfig.API,
     )
 
     /** Key to (base key, path appended to the base). */

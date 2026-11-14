@@ -1,7 +1,11 @@
 package org.astian.suite.maps.ui.community
 
+import kotlinx.coroutines.ensureActive
+import androidx.compose.animation.animateContentSize
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -89,10 +93,22 @@ import org.astian.suite.maps.ui.theme.isAppInDarkTheme
  */
 @Composable
 internal fun BoxScope.CommunityHost(state: MapUiState, vm: MapViewModel) {
+    val driving = org.astian.suite.maps.ui.DrivingMode.on.value ||
+        (state.navigating && state.travelMode == org.astian.suite.maps.core.model.TravelMode.DRIVE)
+    androidx.compose.runtime.SideEffect { CommunityReports.driving.value = driving }
+    androidx.compose.runtime.DisposableEffect(driving) {
+        if (!driving) {
+            CommunityReports.leaveDriving()
+        }
+        onDispose { CommunityReports.leaveDriving() }
+    }
     if (!CommunityReports.enabled.value) return
     if (org.astian.suite.maps.ui.PipMode.active.value) return
     ReportsFeed(state, vm)
-    AheadFeed(state, vm)
+    if (driving) {
+        if (CommunityReports.liveEnabled.value) LiveAlertsFeed(state, vm)
+        AheadFeed(state, vm)
+    }
     val context = LocalContext.current
     if (CommunityReports.consentAsk.value) {
         AstianDialog(
@@ -142,12 +158,104 @@ private fun ReportsFeed(state: MapUiState, vm: MapViewModel) {
     if (!foreground) return
     LaunchedEffect(box) {
         while (true) {
-            runCatching {
-                vm.incidents.follow(box).collect { change ->
-                    if (change.removed) CommunityReports.remove(change.incident.id) else CommunityReports.upsert(change.incident)
+            try {
+                if (!vm.incidents.supportsStream) {
+                    vm.incidentFeed.follow(box).collect { event ->
+                        when (event) {
+                            org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Connected -> {
+                                CommunityReports.realtimeConnected.value = true
+                                vm.viewCenter()?.let { CommunityReports.refresh(vm,it,force=true) }
+                            }
+                            is org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Changed -> {
+                                if (event.removed) CommunityReports.remove(event.incident.id) else CommunityReports.upsert(event.incident)
+                            }
+                            is org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Removed -> CommunityReports.remove(event.id)
+                        }
+                    }
+                } else {
+                    vm.incidents.follow(box).collect { change ->
+                        if (change.removed) CommunityReports.remove(change.incident.id) else CommunityReports.upsert(change.incident)
+                    }
                 }
+            } catch (cancelled:kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_:Exception) {
+                CommunityReports.realtimeConnected.value = false
+            } finally {
+                CommunityReports.realtimeConnected.value = false
             }
             delay(5_000)
+        }
+    }
+}
+
+/** Reuses the active drive's page; failures retry with bounded backoff. */
+@Composable
+private fun LiveAlertsFeed(state: MapUiState, vm: MapViewModel) {
+    val foreground by org.astian.suite.maps.ui.AppVisibility.foreground.collectAsState()
+    val allowed = foreground && !org.astian.suite.maps.ui.GoogleFree.on.value
+    val live by androidx.compose.runtime.rememberUpdatedState(state)
+    val refresh by androidx.compose.runtime.rememberUpdatedState(CommunityReports.liveRefresh.value)
+    LaunchedEffect(allowed) {
+        try {
+            android.util.Log.d("AstianWeb","road-alerts: allowed=$allowed foreground=$foreground privacyMode=${org.astian.suite.maps.ui.GoogleFree.on.value}")
+            if (!allowed) {
+                CommunityReports.liveStatus.value = CommunityReports.LiveStatus.UNAVAILABLE
+                return@LaunchedEffect
+            }
+            var lastAttempt = 0L
+            var lastRefresh = refresh
+            var failures = 0
+            var lastCenter: LatLng? = null
+            var restored = false
+            while (true) {
+                val here = live.myLocation ?: vm.viewCenter()
+                if (!restored && here != null) {
+                    restored = true
+                    val saved = vm.roadAlerts.cached(IncidentBox.around(here.lat, here.lng, 0.04))
+                    if (saved != null) {
+                        CommunityReports.liveItems.value = saved.items
+                        CommunityReports.liveCheckedAtMs.value = saved.checkedAtMs
+                        CommunityReports.liveStatus.value = CommunityReports.LiveStatus.CACHED
+                    } else CommunityReports.liveCheckedAtMs.value = 0L
+                }
+                val retryAt = vm.roadAlerts.retryAtMs
+                CommunityReports.liveRetryAtMs.value = retryAt
+                val waiting = System.currentTimeMillis() < retryAt
+                if (waiting) CommunityReports.liveStatus.value = CommunityReports.LiveStatus.UNAVAILABLE
+                val now = android.os.SystemClock.elapsedRealtime()
+                val previous = lastCenter
+                val moved = if (here != null && previous != null) previous.distanceTo(here) else Double.MAX_VALUE
+                val interval = org.astian.suite.maps.core.traffic.RoadAlertTiming.intervalMs(failures)
+                if (!waiting && here != null && (lastAttempt == 0L || refresh != lastRefresh || now-lastAttempt >= interval ||
+                        (failures == 0 && moved > 1_000 && now-lastAttempt >= 10_000))) {
+                    lastAttempt = now
+                    lastRefresh = refresh
+                    lastCenter = here
+                    if (CommunityReports.liveItems.value.isEmpty()) CommunityReports.liveStatus.value = CommunityReports.LiveStatus.LOADING
+                    CommunityReports.liveUpdating.value = true
+                    val result = vm.roadAlerts.fetch(IncidentBox.around(here.lat, here.lng, 0.04))
+                    CommunityReports.liveRetryAtMs.value = vm.roadAlerts.retryAtMs
+                    lastAttempt = android.os.SystemClock.elapsedRealtime()
+                    CommunityReports.liveUpdating.value = false
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    failures = if (result == null) (failures + 1).coerceAtMost(4) else 0
+                    if (result != null && CommunityReports.driving.value && CommunityReports.enabled.value) {
+                        CommunityReports.liveItems.value = result
+                        CommunityReports.liveCheckedAtMs.value = System.currentTimeMillis()
+                    }
+                    CommunityReports.liveStatus.value = when {
+                        result == null -> CommunityReports.LiveStatus.UNAVAILABLE
+                        result.isEmpty() -> CommunityReports.LiveStatus.EMPTY
+                        else -> CommunityReports.LiveStatus.LIVE
+                    }
+                }
+                delay(250)
+            }
+        } finally {
+            CommunityReports.liveUpdating.value = false
+            CommunityReports.liveItems.value = emptyList()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { vm.roadAlerts.stop() }
         }
     }
 }
@@ -164,13 +272,20 @@ private fun AheadFeed(state: MapUiState, vm: MapViewModel) {
             tick++
         }
     }
-    val items = CommunityReports.items.value
+    val items = CommunityReports.visibleItems
+    val route = state.activeRoute?.polyline
+    val cumulative = remember(route) { route?.let(org.astian.suite.maps.core.nav.RouteProjection::cumulative) }
     val talking = state.navigating || org.astian.suite.maps.ui.DrivingMode.on.value
-    val driving = talking || (state.mySpeed ?: 0f) > 3f
-    LaunchedEffect(state.myLocation, state.myBearing, state.mySpeed, items, tick, driving) {
+    val driving = CommunityReports.driving.value
+    LaunchedEffect(state.myLocation, state.myBearing, state.mySpeed, items, tick, driving, route) {
         CommunityReports.noteCourse(state.myBearing, state.mySpeed)
+        val relevant = if (state.navigating && route != null && cumulative != null && state.myLocation != null) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                org.astian.suite.maps.core.traffic.LiveRoadAlerts.onRoute(items,route,cumulative,state.myLocation)
+            }
+        } else items
         val alert = if (!driving) null else CommunityReports.watch.update(
-            items, state.myLocation, state.myBearing?.toDouble(), state.mySpeed, CommunityReports.mine,
+            relevant, state.myLocation, state.myBearing?.toDouble(), state.mySpeed, CommunityReports.mine,
         )
         CommunityReports.alert.value = alert
         if (alert is AheadWatch.Heads && talking && CommunityReports.watch.firstAnnouncement(alert.incident.id)) {
@@ -213,10 +328,20 @@ private val REPORT_ACCENT = Color(0xFFE8590C)
 /** A type's badge: a flat circle in its color with the glyph, the same as its pin on the map. */
 @Composable
 internal fun IncidentBadge(type: IncidentType, subtype: String?, size: Dp) {
+    val accent = CommunityReports.color(type, subtype)
     Box(
-        Modifier.size(size).clip(CircleShape).background(CommunityReports.color(type, subtype)),
+        Modifier.size(size).clip(CircleShape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(accent, androidx.compose.ui.graphics.lerp(accent, Color.Black, 0.22f)))),
         contentAlignment = Alignment.Center,
     ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(Color.White.copy(alpha = 0.28f), radius = this.size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.dp.toPx()))
+            // Fine diagonal relief stays behind the glyph and uses no bitmap resources.
+            for (i in -2..5) {
+                val x = i * this.size.width / 4
+                drawLine(Color.White.copy(alpha = 0.07f), Offset(x, 0f), Offset(x + this.size.width, this.size.height), 1.dp.toPx())
+            }
+        }
         Icon(
             painterResource(CommunityReports.glyph(type)),
             contentDescription = null,
@@ -229,17 +354,22 @@ internal fun IncidentBadge(type: IncidentType, subtype: String?, size: Dp) {
 /**
  * The picker. The spot and direction are taken when it opens, so a report made while moving
  * lands where the driver saw the thing; stopped in a jam, the course held before stopping is
- * sent. One tap on a type sends it; a type with details shows them for a few seconds and sends
- * the plain report when the ring runs out (two taps at most, docs/06-trafico-comunitario.md).
+ * sent. Every type requires an explicit Send after optional detail selection.
  */
 @Composable
 private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
     val context = LocalContext.current
-    val at = remember { state.myLocation }
+    var at by remember { mutableStateOf(state.myLocation) }
+    val simulatedAtOpen = remember { state.replaying }
+    LaunchedEffect(state.myLocation) { if (at == null) at = state.myLocation }
+    val locationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result -> if (result.values.any { it }) vm.startLocation() }
     val heading = remember { CommunityReports.reportHeading(state.myBearing, state.mySpeed) }
     var chosen by remember { mutableStateOf<IncidentType?>(null) }
     val first = rememberDpadAutoFocus(chosen)
     fun send(type: IncidentType, subtype: String?) {
+        if (simulatedAtOpen || state.replaying) return
         val spot = at ?: return
         CommunityReports.report(vm, context, type, subtype, spot, heading)
     }
@@ -257,6 +387,15 @@ private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
                 color = if (at == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
             )
+            if (state.replaying) Text(stringResource(R.string.community_simulation_read_only), style=MaterialTheme.typography.bodyMedium,
+                color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(bottom=12.dp))
+            if (at == null) {
+                Button(onClick = {
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                        androidx.core.content.ContextCompat.checkSelfPermission(context,android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) vm.startLocation() else locationPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text(stringResource(R.string.community_get_location)) }
+            }
             if (type == null) {
                 IncidentType.entries.chunked(3).forEachIndexed { row, types ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -269,7 +408,7 @@ private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
                                     .clip(shape)
                                     .dpadHighlight(shape)
                                     .dpadClickable(enabled = at != null) {
-                                        if (t.subtypes.isEmpty()) send(t, null) else chosen = t
+                                        chosen = t
                                     }
                                     .padding(vertical = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -288,29 +427,16 @@ private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
                     }
                 }
             } else {
-                DetailStep(type, first, onPick = { send(type, it) }, onBack = { chosen = null })
+                DetailStep(type, first, onPick = { send(type, it) }, onBack = { chosen = null }, canSend = !simulatedAtOpen && !state.replaying)
             }
         }
     }
 }
 
-/** The details of [type] as plain rows, and Send with a ring that sends the plain report when
- *  it closes. Any tap on a detail sends at once. A jam's levels carry their road color. */
+/** Optional detail selection, followed by an explicit Send. */
 @Composable
-private fun DetailStep(type: IncidentType, first: FocusRequester, onPick: (String?) -> Unit, onBack: () -> Unit) {
-    // Wall-clock time, not an animation: the system's animation scale (0.5x on many phones, off
-    // under accessibility settings) would shorten the time to pick a detail, down to none at all.
-    var spent by remember(type) { mutableFloatStateOf(0f) }
-    LaunchedEffect(type) {
-        val started = android.os.SystemClock.uptimeMillis()
-        while (true) {
-            val elapsed = android.os.SystemClock.uptimeMillis() - started
-            spent = (elapsed.toFloat() / AUTO_SEND_MS).coerceIn(0f, 1f)
-            if (elapsed >= AUTO_SEND_MS) break
-            delay(50)
-        }
-        onPick(null)
-    }
+private fun DetailStep(type: IncidentType, first: FocusRequester, onPick: (String?) -> Unit, onBack: () -> Unit, canSend: Boolean) {
+    var selectedSubtype by remember(type) { mutableStateOf<String?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
         IncidentBadge(type, null, 40.dp)
         Spacer(Modifier.width(12.dp))
@@ -329,9 +455,9 @@ private fun DetailStep(type: IncidentType, first: FocusRequester, onPick: (Strin
                 .padding(vertical = 3.dp)
                 .then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(if (selectedSubtype == sub) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                 .dpadHighlight(shape)
-                .dpadClickable { onPick(sub) }
+                .dpadClickable { selectedSubtype = sub }
                 .padding(horizontal = 16.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -352,28 +478,17 @@ private fun DetailStep(type: IncidentType, first: FocusRequester, onPick: (Strin
         }
         Spacer(Modifier.weight(1f))
         Button(
-            onClick = { onPick(null) },
+            onClick = { onPick(selectedSubtype) },
+            enabled = canSend,
             contentPadding = PaddingValues(start = 12.dp, end = 20.dp),
             modifier = Modifier.height(48.dp).dpadHighlight(CircleShape),
         ) {
-            val ink = MaterialTheme.colorScheme.onPrimary
-            Canvas(Modifier.size(22.dp)) {
-                val stroke = 2.5.dp.toPx()
-                drawCircle(ink.copy(alpha = 0.3f), style = Stroke(stroke))
-                drawArc(
-                    ink, -90f, 360f * (1f - spent), false,
-                    topLeft = Offset(stroke / 2, stroke / 2),
-                    size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-                    style = Stroke(stroke, cap = StrokeCap.Round),
-                )
-            }
+            Icon(painterResource(R.drawable.ic_incident_report),contentDescription=null,modifier=Modifier.size(22.dp))
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.community_send), style = MaterialTheme.typography.titleSmall)
         }
     }
 }
-
-private const val AUTO_SEND_MS = 7_000
 
 /** Answers are only offered this close to a report: a vote is someone who saw the spot. */
 private const val VOTE_NEAR_M = 1_500.0
@@ -384,7 +499,8 @@ private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel
     val context = LocalContext.current
     val first = rememberDpadAutoFocus(incident.id)
     val me = state.myLocation
-    val near = me != null && me.distanceTo(LatLng(incident.lat, incident.lng)) <= VOTE_NEAR_M &&
+    val external = incident.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE
+    val near = !state.replaying && !external && me != null && me.distanceTo(LatLng(incident.lat, incident.lng)) <= VOTE_NEAR_M &&
         incident.id !in CommunityReports.mine
     BottomPanel(onDismiss = { CommunityReports.selected.value = null }) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
@@ -393,6 +509,7 @@ private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title(incident), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    TrafficFacts(incident)
                     incident.roadName?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -404,7 +521,7 @@ private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel
                 AnswerRow(incident, vm, first) { present ->
                     CommunityReports.vote(vm, context, incident, present)
                 }
-            } else {
+            } else if (!external) {
                 Text(
                     stringResource(R.string.community_vote_near),
                     style = MaterialTheme.typography.bodyMedium,
@@ -419,6 +536,10 @@ private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel
  *  enough to hit at a glance. A jam asks whether traffic is still slow. */
 @Composable
 private fun AnswerRow(incident: Incident, vm: MapViewModel, first: FocusRequester? = null, onAnswer: (Boolean) -> Unit) {
+    if (vm.state.value.replaying) {
+        Text(stringResource(R.string.community_simulation_read_only),style=MaterialTheme.typography.bodyMedium)
+        return
+    }
     val operation = CommunityReports.voting(incident.id)
     if (operation != null) {
         OperationFeedback(operation, vm)
@@ -508,6 +629,9 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (CommunityReports.driving.value) {
+            RoadAlertStatus(state)
+        }
         CommunityReports.operations.value.values.filter { operation ->
             operation.visible && when (val action = operation.action) {
                 is CommunityReports.Action.Report -> operation.phase != CommunityReports.Phase.CONFIRMED || sent?.withdrawToken == null
@@ -538,7 +662,9 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
         }
         when (val alert = CommunityReports.alert.value) {
             is AheadWatch.Heads -> HeadsCard(alert, Modifier.fillMaxWidth())
-            is AheadWatch.Ask -> AskCard(alert, vm, Modifier.fillMaxWidth())
+            is AheadWatch.Ask -> if (alert.incident.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) {
+                HeadsCard(AheadWatch.Heads(alert.incident, alert.distanceM), Modifier.fillMaxWidth())
+            } else AskCard(alert, vm, Modifier.fillMaxWidth())
             null -> Unit
         }
     }
@@ -621,19 +747,29 @@ private fun HeadsCard(alert: AheadWatch.Heads, modifier: Modifier) {
     val incident = alert.incident
     val label = stringResource(CommunityReports.typeLabel(incident.type))
     val shown = formatDistance(kotlin.math.round(alert.distanceM / 50.0) * 50.0)
-    SlotCard(modifier) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IncidentBadge(incident.type, incident.subtype, 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.community_ahead, label, shown), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
-                    listOfNotNull(incident.roadName, details(incident, null)).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    val accent = CommunityReports.color(incident.type, incident.subtype)
+    Surface(
+        modifier = modifier.animateContentSize(), shape = RoundedCornerShape(20.dp),
+        color = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surface, accent, if (isAppInDarkTheme()) 0.12f else 0.05f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.3f)), shadowElevation = 4.dp,
+    ) {
+        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(4.dp).fillMaxHeight().background(accent))
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IncidentBadge(incident.type, incident.subtype, 48.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    TrafficFacts(incident)
+                    Text(incident.roadName ?: stringResource(R.string.road_alerts_on_your_way),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = accent.copy(alpha = 0.12f)) {
+                    Text(shown, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }

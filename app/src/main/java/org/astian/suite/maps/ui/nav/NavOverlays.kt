@@ -1,6 +1,8 @@
 package org.astian.suite.maps.ui.nav
 
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -898,6 +900,7 @@ fun NavControls(
     Card(
         modifier
             .fillMaxWidth()
+            .onGloballyPositioned { org.astian.suite.maps.ui.map.NavRouteBounds.barTopPx.intValue = it.positionInWindow().y.toInt() }
             // dpad-ok: OK on NavBarTop's handle opens the step list, the same as this drag.
             .pointerInput(Unit) {
                 val commitPx = with(density) { NAV_BAR_LIFT_COMMIT_DP.dp.toPx() }

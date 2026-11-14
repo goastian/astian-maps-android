@@ -2940,7 +2940,7 @@ fun AstianMapView(
     // ends it (`overviewLive`, cleared by those handlers). Keyed on the polyline too, so a
     // reroute refits the NEW route; a polyline change while the overview is not live is ignored
     // (the tick is the user's request, the polyline key is not).
-    LaunchedEffect(navOverviewTick, routePolyline) {
+    LaunchedEffect(navOverviewTick, routePolyline, alternates) {
         val fresh = overviewTickSeen[0] != navOverviewTick
         overviewTickSeen[0] = navOverviewTick
         if (navOverviewTick == 0 || !navMode || routePolyline.size < 2) return@LaunchedEffect
@@ -2955,6 +2955,7 @@ fun AstianMapView(
             b.include(MLLatLng(p0.lat, p0.lng))
             for (i in indexAtMeters(cum, fromM) until routePolyline.size) b.include(MLLatLng(routePolyline[i].lat, routePolyline[i].lng))
             b.include(MLLatLng(routePolyline.last().lat, routePolyline.last().lng))
+            alternates.forEach { (_, line) -> line.forEach { b.include(MLLatLng(it.lat, it.lng)) } }
             // What the fit keeps clear. Portrait: the turn card above, the bar below, the route bar
             // strip at the left, the button column at the right. Landscape: the turn card and the
             // bar are a column down the LEFT side, so the whole column is kept clear and the top
@@ -4051,7 +4052,18 @@ fun AstianMapView(
                         drawTap.value(LatLng(tapped.latitude, tapped.longitude))
                         return@handleTap true
                     }
-                    // A community report's pin opens its card ahead of anything under it.
+                    // An explicitly displayed route choice takes priority over map incidents and POIs.
+                    val routePoint = map.projection.toScreenLocation(tapped)
+                    val routeRadius = density.density * 24f
+                    val altHit = map.queryRenderedFeatures(
+                        RectF(routePoint.x-routeRadius, routePoint.y-routeRadius, routePoint.x+routeRadius, routePoint.y+routeRadius),
+                        ROUTE_BUBBLE_LAYER, ALT_ROUTE_LAYER,
+                    ).firstOrNull { it.hasProperty(ALT_INDEX_PROP) }
+                    if (altHit != null) {
+                        selectAlt.value(altHit.getNumberProperty(ALT_INDEX_PROP).toInt())
+                        return@handleTap true
+                    }
+                    // A community report's pin opens its card ahead of other map content.
                     if (incidentTapped(map, tapped, density.density)) return@handleTap true
                     val p = map.projection.toScreenLocation(tapped)
                     // Generous hit radius (~16dp) so taps near a POI icon register —
@@ -4130,14 +4142,6 @@ fun AstianMapView(
                         }
                     } ?: feats
                     val amb = bizPool.filter { it.hasProperty(AMBIENT_INDEX_PROP) }.minByOrNull(::screenDist2)
-                    // Tap a grayed alternate route line to switch to it (Google-style).
-                    val altHit = map.queryRenderedFeatures(
-                        RectF(p.x - r, p.y - r, p.x + r, p.y + r), ROUTE_BUBBLE_LAYER, ALT_ROUTE_LAYER,
-                    ).firstOrNull { it.hasProperty(ALT_INDEX_PROP) }
-                    if (altHit != null) {
-                        selectAlt.value(altHit.getNumberProperty(ALT_INDEX_PROP).toInt())
-                        return@handleTap true
-                    }
                     // POIs are named Points; some only carry name:latin/name:en, so
                     // try those too — more icons become directly tappable that way.
                     fun nameOf(f: Feature): String? = sequenceOf("name", "name:latin", "name:en")
@@ -4928,6 +4932,7 @@ fun AstianMapView(
                         }
                     }
                 }
+                IncidentMotion.attach(map)
                 mapRef = map
             }
         }

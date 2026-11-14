@@ -54,11 +54,28 @@ import org.astian.suite.maps.ui.nav.DrivingChrome
 internal fun BoxScope.MapFloaters(state: MapUiState, vm: MapViewModel, sheet: SheetEdge) {
     // Driving mode's bar and buttons (issue #727); it draws only while the gates let it.
     DrivingChrome(state, vm)
+    NavRouteControls(state, vm)
     if (state.replaying && !state.demoDriving) ReplayControls(state, vm)
     // Only beside its sheet: with the search page up the place stays selected and the sheet is gone.
     if (sheet.shown.value) StreetViewThumb(state, vm, sheet.top)
     BrowseBottomBar(state, vm)
     CommunityHost(state, vm)
+    if (!state.navigating && !org.astian.suite.maps.ui.DrivingMode.on.value &&
+        state.selected == null && !state.directionsOpen && state.results.isEmpty() &&
+        state.transitNav == null && !state.replaying && !org.astian.suite.maps.ui.PipMode.active.value) {
+        org.astian.suite.maps.ui.nav.NavFab(
+            onClick = vm::enterDrivingMode,
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                .padding(end = 16.dp, bottom = (if (SearchGates.browseBarLive.value) BrowseBar.lift.value else 0.dp) + 220.dp)
+                .dpadHighlight(CircleShape),
+        ) {
+            Icon(Sym.DirectionsCar, contentDescription = stringResource(R.string.road_alerts_start_driving), tint = MaterialTheme.colorScheme.primary)
+        }
+        org.astian.suite.maps.ui.community.ReportFab(
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                .padding(end = 16.dp,bottom = (if (SearchGates.browseBarLive.value) BrowseBar.lift.value else 0.dp) + 154.dp),
+        )
+    }
 }
 
 /** Google's own Street View preview of the open place, above the place card's left corner (beside

@@ -4002,8 +4002,8 @@ private fun MapSurface(
             listOfNotNull(state.directionsOrigin?.location ?: state.myLocation) +
                 state.directionsWaypoints.map { it.location } + listOfNotNull(state.selected?.location)
         } else emptyList(),
-        // Grayed, tappable alternates (Google-style) — only off-nav, with a chooser up.
-        alternates = if (state.navigating) emptyList() else run {
+        // The active drive exposes only its freshly requested, validated route choices.
+        alternates = if (state.navigating) navRouteAlternates(state) else run {
             val activeIdx = state.routes.indexOf(state.activeRoute)
             state.routes.mapIndexedNotNull { i, r ->
                 if (i != activeIdx && r.polyline.size >= 2) i to r.polyline else null
@@ -4018,6 +4018,8 @@ private fun MapSurface(
         // inside a route-blue outline, lighter than any road and edged in the one color nothing
         // else on the map uses. AMOLED and light keep the blue fill.
         altColor = when {
+            state.navigating && mapDark -> "#DADCE0|#747A82"
+            state.navigating -> "#9AA0A6|#5F6368"
             mapDark && !mapAmoled -> "#DCE7FF|#2F7BF0"
             mapDark -> "#7C9FE0|#0E2247"
             else -> "#7FA9F0|#3566C4"
@@ -4025,7 +4027,7 @@ private fun MapSurface(
         onSelectAlternate = vm::selectRoute,
         // Every route wears its time on the map, placed where it runs apart from the others;
         // tapping a bubble picks that route. Both choosers (the classic one since 2026-09-17).
-        routeBubbles = if (state.directionsOpen && !state.navigating && state.routes.size > 1 &&
+        routeBubbles = if (state.navigating) navRouteBubbles(state) else if (state.directionsOpen && state.routes.size > 1 &&
             state.travelMode != org.astian.suite.maps.core.model.TravelMode.TRANSIT && state.routes.none { it.draft }
         ) {
             remember(state.routes, state.activeRoute, altsOpen) {
@@ -4109,7 +4111,7 @@ private fun MapSurface(
         satDeep = state.satDeep,
         topographyOn = org.astian.suite.maps.ui.Topography.on.value,
         previewTarget = state.previewStepIndex?.let { state.activeRoute?.maneuvers?.getOrNull(it)?.location },
-        navOverviewTick = navOverviewTick,
+        navOverviewTick = navOverviewTick + state.navRoutesOverviewTick,
         navRecenterTick = navRecenterTick,
         onNavZoomOverride = onNavZoomOverride,
         onPuckScreen = { x, y -> puckScreen.set(Offset(x, y)) },

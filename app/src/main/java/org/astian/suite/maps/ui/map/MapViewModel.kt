@@ -232,6 +232,13 @@ data class MapUiState(
     val loadingDetails: Boolean = false, // the lazy WebView detail fetch (popular times etc.) is in flight
     val routes: List<Route> = emptyList(),
     val activeRoute: Route? = null,
+    val navRoutesOpen: Boolean = false,
+    val navRouteChoices: List<Route> = emptyList(),
+    val navCurrentChoice: Int = -1,
+    val navRoutesLoading: Boolean = false,
+    val navRoutesCheckedAtMs: Long = 0,
+    val navRoutesMessage: NavRoutesMessage = NavRoutesMessage.NONE,
+    val navRoutesOverviewTick: Int = 0,
     // ALPR/Flock cameras counted near each route option (index-aligned with `routes`), for the route
     // picker's opt-in "passes N cameras" badge. Empty when the alert is off or not yet computed.
     val flockOnRoute: List<Int> = emptyList(),
@@ -504,6 +511,8 @@ class MapViewModel @Inject constructor(
     private val asrRecognizer: org.astian.suite.maps.voice.AsrRecognizer,
     /** Community reports (ui/community): Astian's own API, never Google. */
     val incidents: org.astian.suite.maps.core.community.IncidentsClient,
+    val roadAlerts: org.astian.suite.maps.web.WebRoadAlertsFetcher,
+    val incidentFeed: org.astian.suite.maps.core.community.SupabaseIncidentFeed,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(MapUiState())
@@ -6470,6 +6479,7 @@ class MapViewModel @Inject constructor(
      *  directions panel) as the active one. A provisional Google alternate (polyline + ETA only) is
      *  NAMED here — the moment you pick it — so its turn-by-turn is ready by the time you hit Start. */
     fun selectRoute(index: Int) {
+        if (_state.value.navigating) { nav.selectNavRoute(index); return }
         val picked = _state.value.routes.getOrNull(index) ?: return
         _state.update { it.copy(activeRoute = picked) }
         if (!picked.provisional) return
@@ -7319,6 +7329,9 @@ class MapViewModel @Inject constructor(
     fun onNavPanned() = nav.onNavPanned()
     fun recenterNav() = nav.recenterNav()
     fun navOverview() = nav.navOverview()
+    fun toggleNavRoutes() = nav.toggleNavRoutes()
+    fun refreshNavRoutes(automatic: Boolean = false) = nav.refreshNavRoutes(automatic = automatic)
+    fun findOptimalNavRoute() = nav.refreshNavRoutes(optimal = true)
     fun toggleNavNorthUp() = nav.toggleNavNorthUp()
 
     /** Reset the speed-limit badge + its throttle state (shared by nav-stop and replay-teardown so the

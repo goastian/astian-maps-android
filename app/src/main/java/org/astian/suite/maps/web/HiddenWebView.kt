@@ -62,6 +62,9 @@ abstract class HiddenWebView(
     /** Extra setup for a freshly created view (an offscreen viewport for virtualized pages, say). */
     protected open fun configure(view: WebView) {}
 
+    /** First visible document, before slow page resources finish loading. */
+    protected open fun onPageCommitVisible(view: WebView, url: String?, requestId: String) {}
+
     /** The object the page sees as `AstianBridge`. A fetcher whose script reports more than one
      *  result kind returns its own object here; its `onResult` must call [deliver]. */
     protected open fun bridge(): Any = Bridge()
@@ -170,6 +173,10 @@ abstract class HiddenWebView(
                 if (scheme != "https" && scheme != "http") return true
                 return !allowNavigation(u)
             }
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (view != null && url != "about:blank") this@HiddenWebView.onPageCommitVisible(view, url, currentId)
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 // Bake THIS page's request id in, so a late poller can only complete its own request.
                 // The parking page is nobody's page: finishing late, it must not be taken for the next request's.
@@ -201,7 +208,11 @@ abstract class HiddenWebView(
     /** Destroy the view now. Main thread only. The next fetch re-creates it. */
     protected fun reapNow() {
         if (webView != null) Log.d("AstianWeb", "$tag: view destroyed")
-        webView?.let { runCatching { it.loadUrl("about:blank"); it.destroy() } }
+        webView?.let { view -> runCatching {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.loadUrl("about:blank")
+            view.destroy()
+        } }
         webView = null
         onReaped()
     }

@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        activeActivity = java.lang.ref.WeakReference(this)
         enableEdgeToEdge()
         // A language change re-creates this Activity so the whole UI re-reads localized resources.
         AppLocale.onLocaleChanged = { recreate() }
@@ -139,6 +140,27 @@ class MainActivity : ComponentActivity() {
         ) {
             runCatching { enterPictureInPictureMode(pipParams(true)) }
                 .onFailure { android.util.Log.w("AstianPip", "enterPictureInPictureMode failed", it) }
+        }
+    }
+
+    override fun onDestroy() {
+        if (activeActivity?.get() === this) activeActivity = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile private var activeActivity: java.lang.ref.WeakReference<MainActivity>? = null
+
+        fun attachRoadAlertsView(view: android.webkit.WebView) {
+            val activity = activeActivity?.get() ?: return
+            val decor = activity.window.decorView as? android.view.ViewGroup ?: return
+            if (view.parent === decor) return
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.alpha = 0.01f
+            view.isClickable = false
+            view.isFocusable = false
+            view.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            decor.addView(view,0,android.view.ViewGroup.LayoutParams(-1,-1))
         }
     }
 

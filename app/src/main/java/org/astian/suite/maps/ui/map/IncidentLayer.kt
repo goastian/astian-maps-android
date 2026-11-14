@@ -65,8 +65,9 @@ private fun incidentImage(type: IncidentType, subtype: String?): String =
 @Composable
 internal fun IncidentMapLayer(style: Style?, dark: Boolean) {
     val context = LocalContext.current
-    val items = CommunityReports.items.value
+    val items = CommunityReports.visibleItems
     val on = CommunityReports.enabled.value
+    IncidentFlowAnimation(style,items)
     LaunchedEffect(style, items, on, dark) {
         val s = style ?: return@LaunchedEffect
         runCatching { ensureIncidentLayer(s, if (on) items else emptyList(), context, dark) }
@@ -74,7 +75,7 @@ internal fun IncidentMapLayer(style: Style?, dark: Boolean) {
     }
 }
 
-private fun ensureIncidentLayer(style: Style, items: List<Incident>, context: Context, dark: Boolean) {
+private suspend fun ensureIncidentLayer(style: Style, items: List<Incident>, context: Context, dark: Boolean) {
     if (style.getLayer(INCIDENT_LAYER) == null) {
         if (items.isEmpty()) return
         installLayers(style, context)
@@ -83,22 +84,26 @@ private fun ensureIncidentLayer(style: Style, items: List<Incident>, context: Co
         PropertyFactory.circleColor(if (dark) "#E8EAED" else "#1F2933"),
         PropertyFactory.circleStrokeColor(if (dark) "#1F2933" else "#FFFFFF"),
     )
+    style.getLayer(INCIDENT_LINE_CASING_LAYER)?.setProperties(PropertyFactory.lineColor(if (dark) "#15202D" else "#FFFFFF"))
     style.getLayer(INCIDENT_CLUSTER_COUNT_LAYER)?.setProperties(PropertyFactory.textColor(if (dark) "#1F2933" else "#FFFFFF"))
     val now = System.currentTimeMillis()
     val live = items.filterNot { it.expired(now) }
-    val (minor, major) = live.partition { it.type in MINOR_TYPES }
-    (style.getSource(INCIDENT_SRC) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(major.map(::pinFeature)))
-    (style.getSource(INCIDENT_MINOR_SRC) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(minor.map(::pinFeature)))
-    val lines = live.mapNotNull { incident ->
-        val kind = lineKind(incident.type) ?: return@mapNotNull null
-        val line = incident.line?.takeIf { it.size >= 2 } ?: return@mapNotNull null
-        Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.second, it.first) })).apply {
-            addStringProperty("id", incident.id)
-            addStringProperty("kind", kind)
-            addStringProperty("color", hex(lineColor(incident)))
+    val geo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val (minor, major) = live.partition { it.type in MINOR_TYPES }
+        val lines = live.sortedWith(compareBy<Incident> { if (it.source==org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) 0 else 1 }.thenBy { severity(it.type) }).mapNotNull { incident ->
+            val line = incident.line?.takeIf { it.size >= 2 } ?: return@mapNotNull null
+            Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.second, it.first) })).apply {
+                addStringProperty("id", incident.id)
+                addStringProperty("kind", lineKind(incident.type))
+                addBooleanProperty("flowKnown",incident.source==org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE || incident.direction!=null)
+                addStringProperty("color", hex(lineColor(incident)))
+            }
         }
+        Triple(FeatureCollection.fromFeatures(major.map(::pinFeature)),FeatureCollection.fromFeatures(minor.map(::pinFeature)),FeatureCollection.fromFeatures(lines))
     }
-    (style.getSource(INCIDENT_LINE_SRC) as? GeoJsonSource)?.setGeoJson(FeatureCollection.fromFeatures(lines))
+    (style.getSource(INCIDENT_SRC) as? GeoJsonSource)?.setGeoJson(geo.first)
+    (style.getSource(INCIDENT_MINOR_SRC) as? GeoJsonSource)?.setGeoJson(geo.second)
+    (style.getSource(INCIDENT_LINE_SRC) as? GeoJsonSource)?.setGeoJson(geo.third)
 }
 
 private fun pinFeature(incident: Incident): Feature =
@@ -111,6 +116,7 @@ private fun pinFeature(incident: Incident): Feature =
     }
 
 private fun installLayers(style: Style, context: Context) {
+    IncidentMotion.install(style)
     IncidentType.entries.forEach { type ->
         val subtypes = if (type == IncidentType.CONGESTION) JAM_LEVELS else listOf(null)
         subtypes.forEach { sub ->
@@ -162,7 +168,20 @@ private fun installLayers(style: Style, context: Context) {
             PropertyFactory.lineDasharray(arrayOf(1f, 1f)),
         ).apply {
             minZoom = LINE_MIN_ZOOM
-            setFilter(Expression.neq(Expression.get("kind"), Expression.literal("jam")))
+            setFilter(Expression.any(Expression.eq(Expression.get("kind"),Expression.literal("closure")),Expression.eq(Expression.get("kind"),Expression.literal("works"))))
+        },
+    )
+
+    below(
+        LineLayer(INCIDENT_MOTION_LAYER,INCIDENT_LINE_SRC).withProperties(
+            PropertyFactory.linePattern("astian-traffic-flow-0"),
+            PropertyFactory.lineWidth(lineWidth()),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ).apply {
+            minZoom=11f
+            setFilter(Expression.all(Expression.eq(Expression.get("kind"),Expression.literal("jam")),Expression.eq(Expression.get("flowKnown"),Expression.literal(true))))
+            setLinePatternTransition(org.maplibre.android.style.layers.TransitionOptions(0,0))
         },
     )
 
@@ -208,23 +227,23 @@ private fun pinLayer(id: String, source: String) = SymbolLayer(id, source).withP
 private fun lineWidth(extra: Float = 0f): Expression = Expression.interpolate(
     Expression.exponential(1.5f), Expression.zoom(),
     Expression.stop(10, 3f + extra),
-    Expression.stop(12, 4.5f + extra),
-    Expression.stop(14, 7f + extra),
-    Expression.stop(16, 10f + extra),
-    Expression.stop(18, 14f + extra),
+    Expression.stop(12, 6f + extra),
+    Expression.stop(14, 9f + extra),
+    Expression.stop(16, 13f + extra),
+    Expression.stop(18, 18f + extra),
 )
 
-private fun lineKind(type: IncidentType): String? = when (type) {
+private fun lineKind(type: IncidentType): String = when (type) {
     IncidentType.CONGESTION -> "jam"
     IncidentType.CLOSURE -> "closure"
     IncidentType.ROADWORKS -> "works"
-    else -> null
+    else -> "event"
 }
 
 private fun lineColor(incident: Incident): androidx.compose.ui.graphics.Color = when (incident.type) {
     IncidentType.CONGESTION -> CommunityReports.jamColor(incident.subtype)
     IncidentType.CLOSURE -> androidx.compose.ui.graphics.Color(0xFFE03131)
-    else -> androidx.compose.ui.graphics.Color(0xFFF76707)
+    else -> CommunityReports.color(incident.type,incident.subtype)
 }
 
 private fun severity(type: IncidentType): Double = when (type) {
@@ -241,7 +260,7 @@ private fun hex(color: androidx.compose.ui.graphics.Color): String = String.form
  * True when the tap was one of those.
  */
 internal fun incidentTapped(map: MapLibreMap, tapped: MLLatLng, density: Float): Boolean {
-    if (!CommunityReports.enabled.value || CommunityReports.items.value.isEmpty()) return false
+    if (!CommunityReports.enabled.value || CommunityReports.visibleItems.isEmpty()) return false
     val p = map.projection.toScreenLocation(tapped)
     // A symbol is hit where its icon is drawn, so a box around the finger finds the pin.
     val r = 12f * density
@@ -253,7 +272,7 @@ internal fun incidentTapped(map: MapLibreMap, tapped: MLLatLng, density: Float):
     }
     val hit = first(INCIDENT_LAYER, INCIDENT_MINOR_LAYER) ?: first(INCIDENT_LINE_LAYER) ?: return false
     val id = runCatching { hit.getStringProperty("id") }.getOrNull() ?: return false
-    val incident = CommunityReports.items.value.firstOrNull { it.id == id } ?: return false
+    val incident = CommunityReports.visibleItems.firstOrNull { it.id == id } ?: return false
     CommunityReports.selected.value = incident
     return true
 }
@@ -281,8 +300,21 @@ internal fun incidentPinBitmap(context: Context, type: IncidentType, subtype: St
         setShadowLayer(2.5f * d, 0f, 1f * d, 0x52000000)
     }
     c.drawPath(outline, white)
-    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CommunityReports.color(type, subtype).toArgb() }
+    val accent = CommunityReports.color(type, subtype)
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(cx - outer, cy - outer, cx + outer, cy + outer,
+            accent.toArgb(), androidx.compose.ui.graphics.lerp(accent, androidx.compose.ui.graphics.Color.Black, 0.22f).toArgb(),
+            android.graphics.Shader.TileMode.CLAMP)
+    }
     c.drawCircle(cx, cy, outer - 2.5f * d, fill)
+    c.save()
+    c.clipPath(Path().apply { addCircle(cx, cy, outer - 2.5f * d, Path.Direction.CW) })
+    val relief = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x12FFFFFF; strokeWidth = d }
+    for (i in -2..5) {
+        val x = i * w / 4f
+        c.drawLine(x, 0f, x + w, 2 * cy, relief)
+    }
+    c.restore()
     ContextCompat.getDrawable(context, CommunityReports.glyph(type))?.mutate()?.let { glyph ->
         val g = (18 * d).toInt()
         val left = (cx - g / 2f).toInt()

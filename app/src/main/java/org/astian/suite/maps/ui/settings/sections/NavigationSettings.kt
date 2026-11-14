@@ -66,6 +66,12 @@ internal fun NavigationSettingsScreen(vm: MapViewModel, onBack: () -> Unit) {
             // The top focusable control: Back routes its DOWN here, UP from here goes back to Back.
             switchModifier = topRow,
         )
+        ToggleRow(
+            label = stringResource(R.string.road_alerts_title),
+            checked = org.astian.suite.maps.ui.community.CommunityReports.liveEnabled.value,
+            onCheckedChange = { org.astian.suite.maps.ui.community.CommunityReports.setLiveEnabled(context,it) },
+            hint = stringResource(R.string.road_alerts_setting_hint),
+        )
         }
         Spacer(Modifier.height(8.dp))
         SettingsGroup {

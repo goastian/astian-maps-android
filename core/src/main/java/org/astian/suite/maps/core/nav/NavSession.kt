@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -149,6 +150,8 @@ class NavSession @Inject constructor(
     // faster-route sheet popping up over a replay). Route swaps that happened in the REAL drive
     // are recorded in the trip and played back via [replaySetRoute].
     @Volatile var replayMode = false
+    /** Demo drives can explicitly inspect real routes; recorded-trip replays stay hermetic. */
+    @Volatile var demoMode = false
     /** A replay running through fixes to reach a moment: no buzzes (the voice is muted by the caller). */
     @Volatile var silent = false
     // Settings -> Data & privacy -> "Live traffic re-checks". Each recheck sends the CURRENT
@@ -221,6 +224,8 @@ class NavSession @Inject constructor(
         this.mode = mode
         plannedWayName = null
         sessionGen += 1               // orphan any in-flight reroute/recheck from a previous session
+        lastLoc = null
+        lastBearing = null
         rerouteJob?.cancel()
         pendingLatchClear.set(false)  // a stale clear from the previous session must not leak in
         // A new drive starts lean: the previous drive's bad patch of coverage says nothing about
@@ -326,6 +331,7 @@ class NavSession @Inject constructor(
         } else if (_state.value.navigating) {
             diag.record("nav", "nav ended")
         }
+        demoMode = false
         sessionGen += 1 // orphan in-flight reroute/recheck — a late completion must not resurrect this session
         recheckJob?.cancel()
         rerouteJob?.cancel()
@@ -778,6 +784,85 @@ class NavSession @Inject constructor(
         note("accepted faster route (${faster.maneuvers.size} steps)")
     }
 
+    /** A request belongs to one exact drive, course, stop plan and preference set. */
+    class ManualRoutes internal constructor(
+        val routes: List<Route>, val requestedAtMs: Long,
+        internal val from: LatLng, internal val generation: Int, internal val course: List<LatLng>,
+        internal val stops: List<NavStop>, internal val avoid: List<Boolean>,
+    )
+
+    /** Explicit action; periodic refreshes are gated by liveRechecks in the UI. No route is adopted. */
+    suspend fun findManualRoutes(): ManualRoutes? = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        val s = _state.value
+        val current = s.route ?: return@withContext null
+        if (!s.navigating || s.arrived || s.paused || (replayMode && !demoMode) || mode != TravelMode.DRIVE) return@withContext null
+        val from = lastLoc ?: return@withContext null
+        val dest = destination ?: return@withContext null
+        val gen = sessionGen
+        val remaining = synchronized(stopLock) { stops.drop(passedStops) }
+        val avoid = listOf(RoutingPrefs.avoidTolls, RoutingPrefs.avoidHighways, RoutingPrefs.avoidFerries)
+        val requested = SystemClock.elapsedRealtime()
+        val routes = kotlinx.coroutines.withTimeoutOrNull(NavigationRouteChoices.REQUEST_TIMEOUT_MS) {
+            dataSource.directions(from, dest, mode, remaining.map { it.location },
+                avoidTolls = avoid[0], avoidHighways = avoid[1], avoidFerries = avoid[2],
+                departBearingDeg = lastBearing, budgetMs = NavigationRouteChoices.REQUEST_TIMEOUT_MS)
+        } ?: return@withContext null
+        val result = ManualRoutes(NavigationRouteChoices.ranked(routes, dest, remaining.map { it.location }, avoid.any { it }),
+            requested, from, gen, current.polyline, remaining, avoid)
+        result.takeIf { manualRoutesCurrent(it) }
+    }
+
+    fun manualRoutesCurrent(batch: ManualRoutes): Boolean {
+        val s = _state.value
+        return s.navigating && !s.arrived && !s.paused && (!replayMode || demoMode) && batch.generation == sessionGen &&
+            s.route?.polyline === batch.course && batch.stops == synchronized(stopLock) { stops.drop(passedStops) } &&
+            batch.avoid == listOf(RoutingPrefs.avoidTolls, RoutingPrefs.avoidHighways, RoutingPrefs.avoidFerries)
+    }
+
+    /** Name only the selected route, then revalidate before atomically replacing guidance and stops. */
+    suspend fun selectManualRoute(batch: ManualRoutes, index: Int, optimal: Boolean = false): Boolean =
+        kotlinx.coroutines.withContext(Dispatchers.Default) {
+            val picked = batch.routes.getOrNull(index) ?: return@withContext false
+            if (!manualRoutesCurrent(batch)) return@withContext false
+            val dest = destination ?: return@withContext false
+            val route = kotlinx.coroutines.withTimeoutOrNull(12_000) {
+                if (picked.drivable && picked.hasRealSteps) picked else
+                    dataSource.nameRoute(picked, batch.from, dest, mode, batch.avoid[0], batch.avoid[1], batch.avoid[2])
+            } ?: return@withContext false
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (!route.drivable || !route.hasRealSteps || route.maneuvers.size < 2 || !route.reaches(dest) ||
+                !NavigationRouteChoices.sameCourse(picked, route) ||
+                NavigationRouteChoices.ranked(listOf(route), dest, batch.stops.map { it.location }, batch.avoid.any { it }).isEmpty()
+            ) return@withContext false
+            val here = lastLoc ?: return@withContext false
+            if (!NavigationRouteChoices.selectable(route, here, SystemClock.elapsedRealtime()-batch.requestedAtMs)) return@withContext false
+            synchronized(stopLock) {
+                if (!manualRoutesCurrent(batch)) return@synchronized false
+                sessionGen++ // late rechecks and deviation reroutes cannot replace the user's choice
+                recheckJob?.cancel()
+                rerouteJob?.cancel()
+                pendingLatchClear.set(false)
+                stops = batch.stops
+                stopMarks = NavEngine.stopMarks(route, stops.map { it.location })
+                passedStops = 0
+                planRoute = route
+                progressRoute = null
+                etaScale = 1.0
+                lastSwapReason = if (optimal) "manual-optimal" else "manual-alternative"
+                lastRecheckMs = SystemClock.elapsedRealtime()
+                lastRerouteAdoptMs = lastRecheckMs
+                val seed = NavEngine.update(route, NavState(), here).first
+                _state.update { it.copy(route = route, nav = seed,
+                    maneuverText = route.maneuvers.getOrNull(seed.stepIndex)?.instruction.orEmpty(),
+                    remainingDistance = seed.remainingDistance, remainingDuration = seed.remainingDuration,
+                    fasterRoute = null, fasterSavingSeconds = 0.0,
+                    nextStop = nextStop(route, stops, stopMarks, 0, seed)) }
+                note("manual route adopted (${route.maneuvers.size} steps, traffic=${route.hasLiveTraffic})")
+                voice.speak(route.maneuvers.getOrNull(seed.stepIndex)?.spokenInstruction().orEmpty(), interrupt = true)
+                true
+            }
+        }
+
     fun dismissFasterRoute() {
         // Remember what was dismissed so the next recheck doesn't re-offer (and re-speak) the
         // same candidate two minutes later — it must beat this saving by a real margin first.
@@ -857,7 +942,8 @@ class NavSession @Inject constructor(
             val current = _state.value.route ?: return@launch
             val sameCourse = candidateEta > 0.0 &&
                 !org.astian.suite.maps.core.data.RouteGeometry.divergent(current, candidate, SAME_COURSE_M)
-            if (sameCourse && remaining > 120.0 && trafficAware) {
+            if (sameCourse && remaining > 120.0 && trafficAware) synchronized(stopLock) {
+                if (gen != sessionGen) return@launch
                 etaScale = (etaScale * candidateEta / remaining).coerceIn(0.5, 2.5)
             }
             // ABBREVIATED-STEPS SELF-HEAL: an OSRM blip mid-drive makes a reroute fall back to
@@ -877,37 +963,38 @@ class NavSession @Inject constructor(
             // that came back named. Any of the three qualifies; none may be taken away.
             val gains = if (sameCourse && candidate.drivable) RouteHeal.gains(current, candidate) else null
             if (gains != null) {
-                lastSwapReason = "heal"
-                val marks = NavEngine.stopMarks(candidate, remainingStops.map { it.location })
                 synchronized(stopLock) {
+                    if (gen != sessionGen) return@launch
+                    lastSwapReason = "heal"
+                    val marks = NavEngine.stopMarks(candidate, remainingStops.map { it.location })
                     stops = remainingStops
                     stopMarks = marks
                     passedStops = 0
                     planRoute = candidate
-                }
-                lastRerouteAdoptMs = SystemClock.elapsedRealtime()
-                etaScale = 1.0
-                _state.update {
-                    it.copy(
-                        route = candidate,
-                        nav = NavState(
-                            distanceToNextManeuver = candidate.maneuvers.firstOrNull()?.distanceMeters ?: 0.0,
+                    lastRerouteAdoptMs = SystemClock.elapsedRealtime()
+                    etaScale = 1.0
+                    _state.update {
+                        it.copy(
+                            route = candidate,
+                            nav = NavState(
+                                distanceToNextManeuver = candidate.maneuvers.firstOrNull()?.distanceMeters ?: 0.0,
+                                remainingDistance = candidate.distanceMeters,
+                                remainingDuration = candidateEta,
+                            ),
+                            maneuverText = candidate.maneuvers.firstOrNull()?.instruction.orEmpty(),
                             remainingDistance = candidate.distanceMeters,
                             remainingDuration = candidateEta,
-                        ),
-                        maneuverText = candidate.maneuvers.firstOrNull()?.instruction.orEmpty(),
-                        remainingDistance = candidate.distanceMeters,
-                        remainingDuration = candidateEta,
-                        fasterRoute = null,
-                        nextStop = seededNextStop(candidate, candidateEta),
+                            fasterRoute = null,
+                            nextStop = seededNextStop(candidate, candidateEta),
+                        )
+                    }
+                    note(
+                        "recheck upgraded route for $gains (steps ${current.maneuvers.size} -> ${candidate.maneuvers.size}, " +
+                            "named turns ${current.namedTurns} of ${current.turns} -> ${candidate.namedTurns} of ${candidate.turns}, " +
+                            "traffic ${current.hasLiveTraffic} -> ${candidate.hasLiveTraffic})",
                     )
+                    return@launch
                 }
-                note(
-                    "recheck upgraded route for $gains (steps ${current.maneuvers.size} -> ${candidate.maneuvers.size}, " +
-                        "named turns ${current.namedTurns} of ${current.turns} -> ${candidate.namedTurns} of ${candidate.turns}, " +
-                        "traffic ${current.hasLiveTraffic} -> ${candidate.hasLiveTraffic})",
-                )
-                return@launch
             }
             val saving = remaining - candidateEta
             // A candidate similar to one the user DISMISSED is only re-offered when it beats the
@@ -920,9 +1007,13 @@ class NavSession @Inject constructor(
             val plausible = candidateEta in (remaining * MIN_PLAUSIBLE_ETA_FRACTION)..(remaining * 0.9)
             if (trafficAware && candidate.hasRealSteps && saving > FASTER_THRESHOLD_S && plausible) {
                 note("recheck: offering faster route, saves ${saving.toInt()} s (${candidate.maneuvers.size} steps)")
-                _state.update { it.copy(fasterRoute = candidate, fasterSavingSeconds = saving) }
-                voice.fasterRouteChime()
+                synchronized(stopLock) {
+                    if (gen != sessionGen) return@launch
+                    _state.update { it.copy(fasterRoute = candidate, fasterSavingSeconds = saving) }
+                    voice.fasterRouteChime()
+                }
                 kotlinx.coroutines.delay(FASTER_CHIME_LEAD_MS) // let the chime finish before the voice
+                if (gen != sessionGen) return@launch
                 voice.speak(
                     org.astian.suite.maps.core.i18n.NavStringsRegistry.current()
                         .fasterRouteAvailable((saving / 60).toInt().coerceAtLeast(1)),
@@ -1123,52 +1214,53 @@ class NavSession @Inject constructor(
             // OFFER we accept a route that couldn't include the stops (being guided beats staying
             // off-route), but we say so and KEEP the stops in the plan — their marks are null on this
             // route, and the next recheck routes through them again once the via routing recovers.
-            val marks = NavEngine.stopMarks(r, remainingStops.map { it.location })
             synchronized(stopLock) {
+                if (gen != sessionGen) return@launch
+                val marks = NavEngine.stopMarks(r, remainingStops.map { it.location })
                 stops = remainingStops
                 stopMarks = marks
                 passedStops = 0
                 planRoute = r
-            }
-            if (remainingStops.isNotEmpty() && marks.any { it == null }) {
-                voice.speak(org.astian.suite.maps.core.i18n.NavStringsRegistry.current().stopsNotIncluded())
-                note("reroute missing ${marks.count { it == null }}/${remainingStops.size} stops")
-            }
-            if (leftPlannedWay) {
-                note("left the planned way: ${planStops.size - remainingStops.size} hidden point(s) dropped")
-                // Said once, and only for a saved route: a camera detour has no name to leave.
-                plannedWayName?.let { name ->
-                    plannedWayName = null
-                    voice.speak(org.astian.suite.maps.core.i18n.NavStringsRegistry.current().leftYourRoute())
-                    onLeftPlannedWay?.invoke(name)
+                if (remainingStops.isNotEmpty() && marks.any { it == null }) {
+                    voice.speak(org.astian.suite.maps.core.i18n.NavStringsRegistry.current().stopsNotIncluded())
+                    note("reroute missing ${marks.count { it == null }}/${remainingStops.size} stops")
                 }
-            }
-            note(
-                "reroute adopted: ${r.source.name.lowercase()} in $tookMs ms" +
-                    (if (attempt.urgent) "" else " (full ladder)") +
-                    (if (r.offline) ", offline" else "") +
-                    (if (r.abbreviatedSteps) ", abbreviated steps" else "") +
-                    (if (r.hasLiveTraffic) "" else ", no traffic"),
-            )
-            rerouteFailStreak = 0 // a route landed: back to lean, fast attempts
-            lastSwapReason = "reroute"
-            lastRecheckMs = SystemClock.elapsedRealtime()
-            lastRerouteAdoptMs = SystemClock.elapsedRealtime()
-            etaScale = 1.0 // the fresh route carries fresh traffic
-            _state.update {
-                it.copy(
-                    route = r,
-                    nav = NavState(
-                        distanceToNextManeuver = r.maneuvers.firstOrNull()?.distanceMeters ?: 0.0,
+                if (leftPlannedWay) {
+                    note("left the planned way: ${planStops.size - remainingStops.size} hidden point(s) dropped")
+                    // Said once, and only for a saved route: a camera detour has no name to leave.
+                    plannedWayName?.let { name ->
+                        plannedWayName = null
+                        voice.speak(org.astian.suite.maps.core.i18n.NavStringsRegistry.current().leftYourRoute())
+                        onLeftPlannedWay?.invoke(name)
+                    }
+                }
+                note(
+                    "reroute adopted: ${r.source.name.lowercase()} in $tookMs ms" +
+                        (if (attempt.urgent) "" else " (full ladder)") +
+                        (if (r.offline) ", offline" else "") +
+                        (if (r.abbreviatedSteps) ", abbreviated steps" else "") +
+                        (if (r.hasLiveTraffic) "" else ", no traffic"),
+                )
+                rerouteFailStreak = 0 // a route landed: back to lean, fast attempts
+                lastSwapReason = "reroute"
+                lastRecheckMs = SystemClock.elapsedRealtime()
+                lastRerouteAdoptMs = SystemClock.elapsedRealtime()
+                etaScale = 1.0 // the fresh route carries fresh traffic
+                _state.update {
+                    it.copy(
+                        route = r,
+                        nav = NavState(
+                            distanceToNextManeuver = r.maneuvers.firstOrNull()?.distanceMeters ?: 0.0,
+                            remainingDistance = r.distanceMeters,
+                            remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
+                        ),
+                        maneuverText = r.maneuvers.firstOrNull()?.instruction.orEmpty(),
                         remainingDistance = r.distanceMeters,
                         remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
-                    ),
-                    maneuverText = r.maneuvers.firstOrNull()?.instruction.orEmpty(),
-                    remainingDistance = r.distanceMeters,
-                    remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
-                    fasterRoute = null,
-                    nextStop = seededNextStop(r, r.durationInTrafficSeconds ?: r.durationSeconds),
-                )
+                        fasterRoute = null,
+                        nextStop = seededNextStop(r, r.durationInTrafficSeconds ?: r.durationSeconds),
+                    )
+                }
             }
         }
     }

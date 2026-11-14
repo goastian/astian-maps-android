@@ -55,6 +55,10 @@ data class Incident(
     val lastConfirmedAtMs: Long? = null,
     val roadName: String? = null,
     val line: List<Pair<Double, Double>>? = null,
+    val speedKmh: Double? = null,
+    val delaySeconds: Int? = null,
+    val updatedAtMs: Long? = null,
+    val lengthMeters: Double? = null,
 ) {
     fun expired(nowMs: Long = System.currentTimeMillis()): Boolean = expiresAtMs <= nowMs
 }
@@ -95,6 +99,14 @@ data class IncidentChange(val incident: Incident, val removed: Boolean)
 @Singleton
 class IncidentsClient @Inject constructor(private val http: OkHttpClient) {
     private val json = "application/json".toMediaType()
+    private val supabase: Boolean get() = AstianLinks.communityApi().trimEnd('/') == org.astian.suite.maps.core.config.RoadReportsConfig.API
+    val supportsStream: Boolean get() = !supabase
+
+    private fun Request.Builder.backendHeaders(): Request.Builder = apply {
+        if (supabase) {
+            header("apikey", org.astian.suite.maps.core.config.RoadReportsConfig.PUBLISHABLE_KEY)
+        }
+    }
 
     /** Held open as long as the stream is followed; the server sends a keepalive every 15 s. */
     private val streamHttp: OkHttpClient by lazy {
@@ -114,6 +126,8 @@ class IncidentsClient @Inject constructor(private val http: OkHttpClient) {
         lng: Double,
         direction: Double?,
         reporterKey: String,
+        requestId: String = java.util.UUID.randomUUID().toString(),
+        road: IncidentRoad? = null,
     ): IncidentCreated = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("type", type.wire)
@@ -122,6 +136,13 @@ class IncidentsClient @Inject constructor(private val http: OkHttpClient) {
             .put("source", "android")
         if (subtype != null) payload.put("subtype", subtype)
         if (direction != null) payload.put("directionDegrees", ((direction % 360) + 360) % 360)
+        if (supabase) {
+            payload.put("requestId", requestId)
+            road?.let { piece -> payload.put("road",JSONObject().apply {
+                piece.name?.let { put("name",it) }
+                put("line",org.json.JSONArray().apply { piece.line.forEach { p -> put(org.json.JSONArray().put(p.lng).put(p.lat)) } })
+            }) }
+        }
         val o = JSONObject(call(post("/incidents", payload)))
         IncidentCreated(
             incident = parseIncident(o.getJSONObject("incident")) ?: throw IncidentApiException(0, "unreadable incident"),
@@ -177,12 +198,14 @@ class IncidentsClient @Inject constructor(private val http: OkHttpClient) {
         Request.Builder().url(AstianLinks.communityApi() + path)
             .header("User-Agent", AstianConfig.ASTIAN_UA)
             .header("Accept", accept)
+            .backendHeaders()
             .build()
 
     private fun post(path: String, body: JSONObject): Request =
         Request.Builder().url(AstianLinks.communityApi() + path)
             .header("User-Agent", AstianConfig.ASTIAN_UA)
             .header("Accept", "application/json")
+            .backendHeaders()
             .post(body.toString().toRequestBody(json))
             .build()
 
@@ -229,9 +252,10 @@ class IncidentsClient @Inject constructor(private val http: OkHttpClient) {
                 lastConfirmedAtMs = o.optString("lastConfirmedAt").takeIf { it.isNotBlank() && it != "null" }?.let(::instantMs),
                 roadName = road?.optString("name")?.takeIf { it.isNotBlank() && it != "null" },
                 line = line,
+                updatedAtMs = o.optString("updatedAt").takeIf { it.isNotBlank() && it!="null" }?.let(::instantMs),
             )
         }
 
-        private fun instantMs(iso: String): Long = java.time.Instant.parse(iso).toEpochMilli()
+        private fun instantMs(iso: String): Long = java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli()
     }
 }

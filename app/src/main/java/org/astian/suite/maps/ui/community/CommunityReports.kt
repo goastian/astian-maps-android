@@ -28,11 +28,23 @@ import org.astian.suite.maps.ui.map.MapViewModel
 object CommunityReports {
     /** Settings > Navigation > "Community reports": the layer, the alerts and the report button. */
     val enabled = mutableStateOf(true)
+    /** Independent opt-out for road alerts. Own community reports keep working. */
+    val liveEnabled = mutableStateOf(true)
 
     /** The one-time explanation before the first report has been read. */
     val consented = mutableStateOf(false)
 
     val items = mutableStateOf<List<Incident>>(emptyList())
+    val liveItems = mutableStateOf<List<Incident>>(emptyList())
+    val driving = mutableStateOf(false)
+    val visibleItems: List<Incident> get() = if (enabled.value) items.value + (if (driving.value && liveEnabled.value) liveItems.value else emptyList()) else emptyList()
+    enum class LiveStatus { LOADING, LIVE, EMPTY, CACHED, UNAVAILABLE }
+    val liveStatus = mutableStateOf(LiveStatus.LOADING)
+    val liveRefresh = mutableStateOf(0)
+    val liveCheckedAtMs = mutableStateOf(0L)
+    val liveUpdating = mutableStateOf(false)
+    val liveRetryAtMs = mutableStateOf(0L)
+    val realtimeConnected = mutableStateOf(false)
     val selected = mutableStateOf<Incident?>(null)
     val pickerOpen = mutableStateOf(false)
     val consentAsk = mutableStateOf(false)
@@ -52,8 +64,9 @@ object CommunityReports {
 
     sealed interface Action {
         val key: String
-        data class Report(val type: IncidentType, val subtype: String?, val at: LatLng, val heading: Float?, val reporter: String) : Action {
+        data class Report(val type: IncidentType, val subtype: String?, val at: LatLng, val heading: Float?, val reporter: String, val roadRoute: org.astian.suite.maps.core.model.Route? = null) : Action {
             override val key = "report"
+            val requestId: String = java.util.UUID.randomUUID().toString()
         }
         data class Vote(val incident: Incident, val present: Boolean, val reporter: String) : Action {
             override val key = "vote:${incident.id}"
@@ -113,6 +126,7 @@ object CommunityReports {
     /** Drops reports whose time ran out, so nothing stays on the map or in the alerts when the
      *  network is gone and no update arrives. */
     fun pruneExpired(now: Long = System.currentTimeMillis()) {
+        liveItems.value = liveItems.value.filterNot { it.expired(now) }
         val list = items.value
         if (list.none { it.expired(now) }) return
         items.value = list.filterNot { it.expired(now) }
@@ -136,6 +150,7 @@ object CommunityReports {
     fun init(context: Context) {
         val p = prefs(context)
         enabled.value = p.getBoolean(KEY_ENABLED, true)
+        liveEnabled.value = p.getBoolean("live_enabled", true)
         consented.value = p.getBoolean(KEY_CONSENT, false)
         mine.clear()
         p.getString(KEY_MINE, null)?.split(',')?.filter { it.isNotBlank() }?.let { mine.addAll(it) }
@@ -152,11 +167,24 @@ object CommunityReports {
         enabled.value = on
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()
         if (!on) {
+            org.astian.suite.maps.web.RoadAlertCache.invalidate(context)
+            liveItems.value = emptyList()
             items.value = emptyList()
             selected.value = null
             pickerOpen.value = false
             alert.value = null
             lastFetch = null
+        }
+    }
+
+    fun setLiveEnabled(context: Context, on: Boolean) {
+        liveEnabled.value = on
+        prefs(context).edit().putBoolean("live_enabled", on).apply()
+        if (!on) {
+            org.astian.suite.maps.web.RoadAlertCache.invalidate(context)
+            liveItems.value = emptyList()
+            if (selected.value?.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) selected.value = null
+            alert.value = null
         }
     }
 
@@ -187,6 +215,15 @@ object CommunityReports {
     // --- network ----------------------------------------------------------------------------
 
     private var lastFetch: Pair<LatLng, Long>? = null
+    private var revision = 0L
+
+    fun leaveDriving() {
+        driving.value = false
+        liveItems.value = emptyList()
+        alert.value = null
+        if (selected.value?.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) selected.value = null
+        lastFetch = null
+    }
 
     /** A fetched area this far around the center, and refetched once the center moves past half of it. */
     const val FETCH_HALF_DEG = 0.12
@@ -199,8 +236,12 @@ object CommunityReports {
         val now = System.currentTimeMillis()
         if (!force && last != null && now - last.second < REFETCH_MS && last.first.distanceTo(center) < 4_000.0) return
         lastFetch = center to now
+        val before = revision
         runCatching { vm.incidents.list(IncidentBox.around(center.lat, center.lng, FETCH_HALF_DEG)) }
             .onSuccess { list ->
+                if (!enabled.value || lastFetch?.first != center) return@onSuccess
+                // A newer WebSocket change must not be replaced by an older HTTP snapshot.
+                if (revision != before) { lastFetch = null; return@onSuccess }
                 val kept = list.filterNot { it.expired(now) }
                 // A report sent a moment ago and not listed yet stays.
                 val mine = lastSent.value?.incident?.takeIf { s -> kept.none { it.id == s.id } && !s.expired(now) }
@@ -211,20 +252,23 @@ object CommunityReports {
     }
 
     fun upsert(incident: Incident) {
+        revision++
         if (incident.expired()) return remove(incident.id)
         items.value = items.value.filterNot { it.id == incident.id } + incident
         if (selected.value?.id == incident.id) selected.value = incident
     }
 
     fun remove(id: String) {
+        revision++
         items.value = items.value.filterNot { it.id == id }
         if (selected.value?.id == id) selected.value = null
     }
 
     fun report(vm: MapViewModel, context: Context, type: IncidentType, subtype: String?, at: LatLng, heading: Float?) {
+        if (vm.state.value.replaying) return
         if (operations.value["report"]?.phase == Phase.SENDING) return
         pickerOpen.value = false
-        submit(vm, context, Action.Report(type, subtype, at, heading, reporterKey(context)))
+        submit(vm, context, Action.Report(type, subtype, at, heading, reporterKey(context), vm.state.value.activeRoute))
     }
 
     fun undo(vm: MapViewModel, context: Context) {
@@ -236,6 +280,8 @@ object CommunityReports {
     }
 
     fun vote(vm: MapViewModel, context: Context, incident: Incident, present: Boolean) {
+        if (vm.state.value.replaying) return
+        if (incident.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) return
         val previous = voting(incident.id)
         if (previous != null) return
         submit(vm, context, Action.Vote(incident, present, reporterKey(context)))
@@ -254,7 +300,9 @@ object CommunityReports {
             try {
                 when (action) {
                     is Action.Report -> {
-                        val created = vm.incidents.create(action.type, action.subtype, action.at.lat, action.at.lng, action.heading?.toDouble(), action.reporter)
+                        val road = if (action.subtype=="opposite_side") null else
+                            org.astian.suite.maps.core.community.IncidentRoadMatcher.resolve(action.at, action.heading?.toDouble(), action.type, action.roadRoute)
+                        val created = vm.incidents.create(action.type, action.subtype, action.at.lat, action.at.lng, action.heading?.toDouble(), action.reporter, action.requestId, road)
                         rememberMine(context, created.incident.id)
                         upsert(created.incident)
                         lastSent.value = Sent(created.incident, created.withdrawToken, created.merged, System.currentTimeMillis())
