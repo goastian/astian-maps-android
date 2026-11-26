@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import org.astian.suite.maps.R
@@ -32,7 +33,7 @@ internal object NavRouteBounds { val barTopPx = mutableIntStateOf(0) }
 internal fun BoxScope.NavRouteControls(state: MapUiState, vm: MapViewModel) {
     if (!state.navigating || state.arrived || state.travelMode != TravelMode.DRIVE ||
         (state.replaying && !state.demoDriving) || state.showSteps || state.editingStops ||
-        state.results.isNotEmpty() || org.astian.suite.maps.ui.PipMode.active.value) return
+        state.results.isNotEmpty() || !state.navRoutesOpen || org.astian.suite.maps.ui.PipMode.active.value) return
     val foreground by org.astian.suite.maps.ui.AppVisibility.foreground.collectAsState()
     val current by rememberUpdatedState(state)
     LaunchedEffect(state.navRoutesOpen, foreground, state.activeRoute?.polyline) {
@@ -52,7 +53,7 @@ internal fun BoxScope.NavRouteControls(state: MapUiState, vm: MapViewModel) {
     val label = stringResource(R.string.nav_routes_button)
     val active = stringResource(if (state.navRoutesOpen) R.string.nav_routes_shown else R.string.nav_routes_hidden)
     val alternateCount = state.navRouteChoices.size - if (state.navCurrentChoice>=0) 1 else 0
-    val detail = when {
+    val detail = if (!state.navRoutesOpen) null else when {
         state.navRoutesLoading -> stringResource(R.string.nav_routes_searching)
         state.navRoutesMessage == NavRoutesMessage.UNAVAILABLE -> stringResource(R.string.nav_routes_unavailable)
         state.navRoutesMessage == NavRoutesMessage.STALE -> stringResource(R.string.nav_routes_stale)
@@ -61,23 +62,17 @@ internal fun BoxScope.NavRouteControls(state: MapUiState, vm: MapViewModel) {
         else -> null
     }
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+        horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
+        modifier = Modifier.align(if (landscape) Alignment.BottomEnd else Alignment.BottomStart)
             .padding(start = 16.dp, end = 88.dp,
-                bottom = if (landscape) 20.dp else barClearance+124.dp)
-            .widthIn(max = 340.dp),
+                bottom = if (landscape) 16.dp else barClearance+16.dp)
+            .widthIn(max = 320.dp),
     ) {
         if (detail!=null) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer,
             shadowElevation = 2.dp) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(detail, style = MaterialTheme.typography.labelMedium)
-                if (state.navRoutesOpen && state.navRoutesCheckedAtMs>0 && !state.navRoutesLoading) {
-                    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                    LaunchedEffect(Unit) { while (true) { delay(1_000); now = System.currentTimeMillis() } }
-                    Text(stringResource(R.string.road_alerts_checked, ((now-state.navRoutesCheckedAtMs)/1_000).coerceAtLeast(0).toInt()),
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Text(detail, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,6 +83,8 @@ internal fun BoxScope.NavRouteControls(state: MapUiState, vm: MapViewModel) {
                 Icon(if (state.navRoutesOpen) Sym.Close else Sym.AltRoute, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp)); Text(label)
             }
+        }
+        if (state.navRoutesOpen) {
             FilledTonalButton(onClick = vm::findOptimalNavRoute, enabled = !state.navRoutesLoading && !state.navPaused,
                 contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.heightIn(min = 48.dp)) {
                 if (state.navRoutesLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

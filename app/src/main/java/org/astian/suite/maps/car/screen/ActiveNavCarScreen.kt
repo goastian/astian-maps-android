@@ -8,7 +8,6 @@ import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.NavigationManager
-import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -38,7 +37,6 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
     private var navDeclared = false
     private var lastTripKey = ""
     private var lastTripMs = 0L
-    private var callbackSet = false
 
     init {
         lifecycle.addObserver(this)
@@ -58,19 +56,9 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
         }
     }
 
-    /** Set the required callback (once) and declare navigation started so the host renders the turn
-     *  card. The callback MUST be set before navigationStarted(); the host calls onStopNavigation()
-     *  when it (not the user's End button) wants nav to stop. */
+    /** The session registers the host callbacks before any screen can start navigation. */
     private fun declareNavStartedIfNeeded() {
-        if (!callbackSet) {
-            runCatching {
-                navManager.setNavigationManagerCallback(object : NavigationManagerCallback {
-                    override fun onStopNavigation() { stopNav() }
-                    override fun onAutoDriveEnabled() {}
-                })
-            }.onSuccess { callbackSet = true }
-        }
-        if (callbackSet && !navDeclared && deps.navSession.state.value.navigating) {
+        if (!navDeclared && deps.navSession.state.value.navigating) {
             runCatching { navManager.navigationStarted() }.onSuccess { navDeclared = true }
         }
     }

@@ -138,6 +138,7 @@ fun ManeuverBanner(
     laneHint: String? = null,
     lanes: List<Lane> = emptyList(),
     nextText: String? = null,
+    nextRoad: String? = null,
     nextType: ManeuverType? = null,
     nextRoundabout: org.astian.suite.maps.core.model.RoundaboutGeometry? = null,
     nextRef: String? = null,
@@ -275,7 +276,7 @@ fun ManeuverBanner(
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
     ) {
-        Column(Modifier.padding(horizontal = if (compact) 12.dp else 18.dp, vertical = if (compact) 8.dp else 16.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val rerouting = offRoute && !previewing
                 // The refresh glyph SPINS while rerouting (user 2026-07-16: nothing moved, so a
@@ -295,15 +296,15 @@ fun ManeuverBanner(
                         Sym.Refresh,
                         contentDescription = null,
                         modifier = Modifier
-                            .size(if (compact) 36.dp else 54.dp)
+                            .size(if (compact) 32.dp else 40.dp)
                             .graphicsLayer { rotationZ = angle },
                     )
                 } else Icon(
                     if (isRoundabout(type)) rememberRoundaboutGlyph(roundabout) else maneuverIcon(type),
                     contentDescription = null,
-                    modifier = Modifier.size(if (compact) 36.dp else 54.dp),
+                    modifier = Modifier.size(if (compact) 32.dp else 40.dp),
                 )
-                Spacer(Modifier.width(if (compact) 10.dp else 18.dp))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     val signs = if (rerouting) emptyList() else roadSigns(text, ref)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -434,9 +435,8 @@ fun ManeuverBanner(
                         modifier = Modifier.size(24.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    // Astian Maps says what the next step is; Google's tab shows the arrow alone. Two lines,
-                    // so a long street name wraps instead of running off the tab (issue #799).
-                    Text(nextText, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(nextRoad?.takeIf { it.isNotBlank() } ?: nextText, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).semantics { contentDescription = nextText })
                 }
             }
         }
@@ -445,13 +445,13 @@ fun ManeuverBanner(
 }
 
 /** The turn card's most height in portrait, as a fraction of the screen (large text). */
-private const val BANNER_MAX_FRACTION = 0.33f
+private const val BANNER_MAX_FRACTION = 0.25f
 /** One step of the card's text toward fitting, and back up at a new maneuver. */
 private const val BANNER_FIT_STEP = 0.9f
 /** The largest single step down, for a card far over its height. */
 private const val BANNER_FIT_MIN_STEP = 0.7f
 /** The instruction's most lines before it is cut with an ellipsis. */
-private const val BANNER_HEADLINE_LINES = 3
+private const val BANNER_HEADLINE_LINES = 2
 
 // Show the lane diagram only within this distance of the maneuver (~0.5 mi) — beyond it the arrows are
 // just noise telling you to pick a lane for an exit miles ahead.
@@ -473,7 +473,7 @@ private const val COMPOUND_M = 500.0
 internal fun isCompoundNext(nextDistanceMeters: Double?): Boolean =
     nextDistanceMeters != null && nextDistanceMeters <= COMPOUND_M
 
-private val EXIT_RE = Regex("""\bexit\s+(\w[\w-]*)""", RegexOption.IGNORE_CASE)
+private val EXIT_RE = Regex("""\bexit\s+(\d[\w-]*|(?-i:[A-Z](?:-?\d+)?))\b""", RegexOption.IGNORE_CASE)
 // I / US / SR / Hwy (space or dash), plus any 2-letter-DASH-number for state/provincial routes
 // (TX-35, ON-401, CA-99) — the dash keeps it route-like so it doesn't grab random "to 5" text;
 // parseRouteRef's state set then filters an unknown 2-letter prefix back to a plain chip.

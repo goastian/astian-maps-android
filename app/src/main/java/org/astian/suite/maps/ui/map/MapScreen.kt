@@ -1622,11 +1622,7 @@ fun MapScreen(
         // (The faster-route offer renders in the stacked notification column below, so it can
         // never sit under the turn card or on top of another card.)
 
-        // Right-edge nav FAB stack: volume + search live ON THE MAP (the bottom bar was
-        // cramming four controls - user 2026-07-14; Google floats these there too), with the
-        // re-center button joining the stack when panned away / previewing a step. Hidden
-        // while the along-route results own the bottom slot, and while the step list is open
-        // (the sheet reaches the turn banner; they would sit on top of it).
+        // Voice and secondary actions share the right edge above the measured ETA bar.
         if (state.navigating && state.results.isEmpty() && !state.showSteps && !state.editingStops) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1645,23 +1641,21 @@ fun MapScreen(
                     .popIn()
                     .onGloballyPositioned { navFabTopPx.intValue = it.boundsInWindow().top.toInt() },
             ) {
-                // Community reports: the warm button at the head of the drive's column.
-                org.astian.suite.maps.ui.community.ReportFab()
-                // Whole-route overview (Google's fly-over): camera only, the drive keeps
-                // navigating; Re-center (above, it appears the moment this detaches the
-                // camera) glides straight back into the follow.
-                // A second press while the overview shows goes back to the follow (issue #631: it
-                // re-ran the fit, which read as the map jerking and then settling again).
-                org.astian.suite.maps.ui.nav.NavFab(
-                    onClick = {
+                org.astian.suite.maps.ui.nav.NavToolsButton(
+                    inOverview = state.inNavOverview,
+                    onOverview = {
                         if (state.inNavOverview) { vm.recenterNav(); navRecenterTick++ }
                         else { vm.navOverview(); navOverviewTick++ }
                     },
-                    modifier = Modifier.dpadHighlight(CircleShape),
-                ) {
-                    if (state.inNavOverview) Icon(Sym.ZoomInMap, contentDescription = stringResource(R.string.mapscreen_recenter))
-                    else Icon(Sym.ZoomOutMap, contentDescription = stringResource(R.string.nav_overview))
-                }
+                    onSearch = {
+                        navSearchOpen = !navSearchOpen
+                        if (!navSearchOpen) focusManager.clearFocus()
+                    },
+                    onRoutes = if (state.travelMode == org.astian.suite.maps.core.model.TravelMode.DRIVE && (!state.replaying || state.demoDriving))
+                        vm::toggleNavRoutes else null,
+                    onReport = if (org.astian.suite.maps.ui.community.CommunityReports.enabled.value)
+                        ({ org.astian.suite.maps.ui.community.CommunityReports.openPicker() }) else null,
+                )
                 // With pause in the bar, this slot is plain mute: one button, one meaning, no
                 // pop-out to reach past. Otherwise the two hold controls share one button here
                 // (tap opens, second tap pauses, long press mutes).
@@ -1676,20 +1670,7 @@ fun MapScreen(
                         onVoice = vm::setVoiceMode,
                     )
                 }
-                org.astian.suite.maps.ui.nav.NavFab(
-                    onClick = {
-                        // Three things have to line up for this panel to appear, and when it does
-                        // not the driver just sees a button that does nothing (user 2026-09-18).
-                        android.util.Log.d(
-                            "AstianNavSearch",
-                            "search FAB: opening=${!navSearchOpen} navigating=${state.navigating} " +
-                                "results=${state.results.size} steps=${state.showSteps} stops=${state.editingStops}",
-                        )
-                        navSearchOpen = !navSearchOpen
-                        if (!navSearchOpen) focusManager.clearFocus()
-                    },
-                    modifier = Modifier.dpadHighlight(CircleShape),
-                ) { Icon(Sym.Search, contentDescription = stringResource(R.string.place_search_along_route)) }
+
             }
         }
 
@@ -1753,7 +1734,7 @@ fun MapScreen(
         // Re-center pill takes the speed box's corner until the camera is back.
         val navAway = state.navigating && !state.showSteps && !state.editingStops && state.results.isEmpty() &&
             (state.navCameraDetached || state.previewStepIndex != null || navZoomOverride)
-        NavCorner(state, navAway, movingFree, postedLimitKmh, landscapeChrome, navBarClearance, chromeLift, onRecenter = { vm.recenterNav(); navRecenterTick++ })
+        if (!state.navRoutesOpen) NavCorner(state, navAway, movingFree, postedLimitKmh, landscapeChrome, navBarClearance, chromeLift, onRecenter = { vm.recenterNav(); navRecenterTick++ })
 
         if (!state.navigating && state.showSearchThisArea && state.selected == null && !searchOpen && !resultsShown) {
             ElevatedButton(
@@ -4538,6 +4519,7 @@ private fun BoxScope.NavTurnBanner(
         laneHint = shown?.laneHint,
         lanes = shown?.lanes.orEmpty(),
         nextText = next?.instruction?.let { navRomanize(org.astian.suite.maps.core.util.RoadNameShort.inText(it, next.road)) },
+        nextRoad = next?.road?.let { navRomanize(org.astian.suite.maps.core.util.RoadNameShort.shorten(it)) },
         nextType = next?.type,
         nextRoundabout = next?.roundabout,
         nextRef = next?.ref,

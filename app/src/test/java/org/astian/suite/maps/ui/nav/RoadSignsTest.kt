@@ -4,6 +4,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RoadSignsTest {
+    @Test fun `roundabout exit wording is not an exit number`() {
+        assertEquals(emptyList<Sign>(), roadSigns("At the roundabout, take the 1st exit onto Carrera 19"))
+        assertEquals(emptyList<Sign>(), roadSigns("Exit toward downtown"))
+    }
+
+    @Test fun `lettered exits still have a badge`() {
+        assertEquals(listOf("Exit A"), roadSigns("Take exit A toward downtown").map { it.label })
+    }
+
     @Test fun `the ref and the same route in the text are one badge`() {
         val signs = roadSigns("Take the ramp toward I-5 North: Vancouver", explicitRef = "I 5")
         assertEquals(listOf("I 5"), signs.filter { !it.isExit }.map { it.label })

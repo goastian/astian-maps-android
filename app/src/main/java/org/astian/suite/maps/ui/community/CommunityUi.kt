@@ -22,6 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -53,6 +58,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -608,13 +614,18 @@ private fun details(incident: Incident, me: LatLng?): String {
  */
 @Composable
 private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
+    if (state.navigating && (state.showSteps || state.editingStops || state.results.isNotEmpty())) return
     val context = LocalContext.current
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val landscape = state.navigating && configuration.screenWidthDp > configuration.screenHeightDp
     val top = if (state.navigating && NavChromeEdges.bannerBottomPx > 0) {
         with(density) { NavChromeEdges.bannerBottomPx.toDp() } + 8.dp
     } else null
     val modifier = Modifier
-        .align(Alignment.TopCenter)
+        .align(if (landscape) Alignment.TopStart else Alignment.TopCenter)
+        .then(if (landscape) Modifier.width(org.astian.suite.maps.ui.map.sidePanelWidth())
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)) else Modifier)
         .then(if (top != null) Modifier.offset { IntOffset(0, top.roundToPx()) } else Modifier.statusBarsPadding().padding(top = 72.dp))
         .padding(horizontal = 12.dp)
         .widthIn(max = 480.dp)
@@ -629,7 +640,8 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (CommunityReports.driving.value) {
+        if (CommunityReports.driving.value && !state.navRoutesOpen && CommunityReports.alert.value == null &&
+            sent == null && CommunityReports.operations.value.values.none { it.visible }) {
             RoadAlertStatus(state)
         }
         CommunityReports.operations.value.values.filter { operation ->

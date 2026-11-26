@@ -7,6 +7,8 @@ import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.CarToast
 import androidx.car.app.Session
+import androidx.car.app.navigation.NavigationManager
+import androidx.car.app.navigation.NavigationManagerCallback
 import org.astian.suite.maps.car.screen.ActiveNavCarScreen
 import org.astian.suite.maps.car.screen.RoutePreviewCarScreen
 import org.astian.suite.maps.car.screen.SearchCarScreen
@@ -15,6 +17,7 @@ import androidx.lifecycle.LifecycleOwner
 import org.astian.suite.maps.car.screen.CarDeps
 import org.astian.suite.maps.car.screen.MainCarScreen
 import org.astian.suite.maps.core.model.LatLng
+import org.astian.suite.maps.core.model.distanceTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * One car projection session. Owns a location collector that feeds [org.astian.suite.maps.core.nav.NavSession]
@@ -39,12 +43,40 @@ class AstianCarSession(private val deps: CarDeps) : Session(), DefaultLifecycleO
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var feedJob: Job? = null
+    private val navManager by lazy { carContext.getCarService(NavigationManager::class.java) }
+    private val autoDrive = CarAutoDrive(scope, deps.navSession.state,
+        simulate = { route, traveledM ->
+            val trace = withContext(Dispatchers.Default) {
+                val fixes = org.astian.suite.maps.core.location.DemoTrace.fromRoute(route)
+                if (traveledM <= 0.0) fixes else {
+                    val cumulative = org.astian.suite.maps.core.nav.RouteProjection.cumulative(route.polyline)
+                    val here = org.astian.suite.maps.core.nav.RouteProjection.pointAt(route.polyline, cumulative, traveledM)
+                    val start = fixes.indices.minByOrNull { i -> LatLng(fixes[i].lat, fixes[i].lng).distanceTo(here) } ?: 0
+                    fixes.drop(start)
+                }
+            }
+            deps.locationProvider.replay(trace, speed = { if (deps.navSession.state.value.paused) 0f else 1f }, startAt = 0)
+                .collect { loc ->
+                    deps.navSession.onLocation(LatLng(loc.latitude, loc.longitude),
+                        org.astian.suite.maps.ui.Units.imperial.value, loc.speed.toDouble(),
+                        accuracyM = 5.0, bearingDeg = loc.bearing.toDouble())
+                }
+        },
+        onSimulationChanged = { deps.navSession.replayMode = it },
+    )
 
     init {
         lifecycle.addObserver(this)
     }
 
     override fun onCreate(owner: LifecycleOwner) {
+        navManager.setNavigationManagerCallback(object : NavigationManagerCallback {
+            override fun onStopNavigation() {
+                deps.navSession.stop()
+                runCatching { org.astian.suite.maps.service.NavigationService.stop(carContext.applicationContext) }
+            }
+            override fun onAutoDriveEnabled() { autoDrive.enable() }
+        })
         // Feed live GPS into NavSession while the car session is alive. Mirrors the phone's fix gate:
         // GPS fixes with accuracy ≤ 50 m drive guidance; coarser fixes are ignored for nav.
         // Cancel any prior collector first so a re-delivered onCreate can't leak a second one.
@@ -69,6 +101,7 @@ class AstianCarSession(private val deps: CarDeps) : Session(), DefaultLifecycleO
             // before Astian Maps was set up on the phone.
             CarLocationAccess.granted.first { it }
             deps.locationProvider.updates().collect { loc ->
+                if (autoDrive.enabled || deps.navSession.replayMode) return@collect
                 // The simulated position counts as a fix. A demo drive's fixes do not: the phone
                 // feeds those to the session itself.
                 val gps = loc.provider == android.location.LocationManager.GPS_PROVIDER ||
@@ -82,6 +115,13 @@ class AstianCarSession(private val deps: CarDeps) : Session(), DefaultLifecycleO
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        val simulated = autoDrive.simulating
+        autoDrive.close()
+        if (simulated) {
+            deps.navSession.stop()
+            runCatching { org.astian.suite.maps.service.NavigationService.stop(carContext.applicationContext) }
+        }
+        runCatching { navManager.navigationEnded(); navManager.clearNavigationManagerCallback() }
         feedJob?.cancel()
         scope.cancel()
         deps.stopMapRenderer() // the shared map renderer lives for the session; stop its collector here

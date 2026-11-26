@@ -26,6 +26,26 @@ import org.astian.suite.maps.ui.map.MapUiState
 /** A persistent drive control and an honest first result, including when the car is stopped. */
 @Composable
 internal fun RoadAlertStatus(state: MapUiState) {
+    var expanded by remember(state.navigating) { mutableStateOf(false) }
+    if (state.navigating) {
+        Surface(onClick = { expanded = true }, shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(org.astian.suite.maps.ui.icons.Sym.NotificationsActive, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.road_alerts_title), style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(org.astian.suite.maps.ui.icons.Sym.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (expanded) org.astian.suite.maps.ui.map.BottomPanel(onDismiss = { expanded = false }) {
+            Box(Modifier.padding(16.dp)) { RoadAlertDetails(state, onSelected = { expanded = false }) }
+        }
+    } else RoadAlertDetails(state)
+}
+
+@Composable
+private fun RoadAlertDetails(state: MapUiState, onSelected: () -> Unit = {}) {
     val context = LocalContext.current
     val enabled = CommunityReports.liveEnabled.value
     val status = CommunityReports.liveStatus.value
@@ -67,7 +87,7 @@ internal fun RoadAlertStatus(state: MapUiState) {
             }
             if (enabled && nearest!=null && CommunityReports.alert.value==null) {
                 HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=0.45f))
-                Row(Modifier.fillMaxWidth().clickable { CommunityReports.selected.value=nearest }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { CommunityReports.selected.value=nearest; onSelected() }.padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
                     IncidentBadge(nearest.type,nearest.subtype,40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
