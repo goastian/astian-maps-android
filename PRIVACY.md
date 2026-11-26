@@ -11,8 +11,8 @@ logged-out browser's. They are not tied to an account.
   same as NewPipe's for YouTube. It is not a claim of zero Google contact.
 - **Astian's own server holds only community reports.** No account, no analytics, no crash
   reporting, no ad SDK. With Settings > Navigation > "Community reports" on (the default), the
-  app asks Astian's API for the reports around the map, and sends a report or a vote only when
-  you tap one. Nothing else you do is sent to the project.
+  app asks its Supabase-backed API for nearby reports while the map is open,
+  and sends a report or vote only when you tap one. Nothing else you do is sent to the project.
 - **Browsing the map does not reach Google, by default.** The businesses you pan past are
   Astian Maps data: Overture Maps and AllThePlaces, positioned with OpenStreetMap, built in Astian Maps'
   repository and streamed from its releases, or read from a downloaded region. Settings >
@@ -47,13 +47,14 @@ logged-out browser's. They are not tied to an account.
 | **google.com** (places on the map) | only with "Place icons on the map" on **Both** (one request after you stop panning) or **Google** (as you pan) | your IP, the map area |
 | **google.com** (place details, photos, reviews) | opening a place | your IP, the place's name and address or Google's id for it, and the Google session cookie (below) |
 | **google.com** (directions) | planning a driving route, a walking route once, and a cycling route when the bike-lanes setting is off or its routers have no answer | your IP, and the coordinates of the start, the end and any stops. The start is your position when you route from "Your location". Google's answer is the route you drive |
-| **google.com** (directions, during a drive) | when you leave the route, and every 2 minutes or so for traffic | your IP, your current position and the destination. Settings > Navigation > "Live traffic re-checks while navigating" turns the periodic one off |
+| **google.com** (directions, during a drive) | when you leave the route, about every 2 minutes for traffic, and when you request Routes or Find optimal route; visible alternatives refresh every minute | your IP, your current position, the destination and remaining stops. Settings > Navigation > "Live traffic re-checks while navigating" turns periodic checks off; explicit route searches remain available |
 | **google.com** (hidden pages) | the features only a browser engine gets, listed under "The hidden pages" | your IP, the page's address (the place, or a transit trip's endpoints), the Google session cookie, and whatever Google's own page script collects |
 | **google.com / googleapis.com** (Street View) | opening Street View, walking between panoramas, going back in time | your IP, the place's coordinate or a panorama id, then image tile coordinates |
 | **google.com/maps/vt** (traffic layer) | "Live traffic overlay" on (Settings > Map, off by default) | your IP, the tile coordinates in view |
 | **mt1.google.com** (satellite close-ups) | satellite view, zoomed in past where Esri has imagery | your IP, tile coordinates |
 | **maps.app.goo.gl** | opening a shared short Google Maps link | your IP and that link. No cookies |
-| **Astian Maps API** (community reports) | with "Community reports" on: the area around the map when it settles or you drive (about 25 km across), a live connection for changes there while the app is in front, and a report or vote you send | your IP, that area, and for a report its type, detail, spot, direction and time. Each report or vote carries a random code that changes every day; the server keeps a salted hash of it only to limit abuse, and deletes it with the report. No account, no device id |
+| **Astian Maps API on Supabase** (community reports) | with reports enabled while the map is open: an initial nearby snapshot and a WebSocket subscription to nearby cells; reports and votes you explicitly send | your IP and the requested area; a report includes its type, detail, spot, heading and time. The backend stores daily salted hashes for abuse limits. Report identities and individual votes are removed when a report ends; anonymous road history remains. No account or device ID |
+| **Waze live map** (live road alerts) | with reports enabled during a foreground drive, unless Google-free mode is enabled: a browser session and an area around the fix, normally refreshed after 30 seconds, or after 10 seconds when moving over 1 km; provider refusals delay retries | your IP, browser session cookies and that area. The page may load its reCAPTCHA resources. Browser geolocation is disabled. External incidents remain on the phone and are not copied into the own dataset |
 | **OpenFreeMap** | viewing the map | your IP, which map tiles you pan over |
 | **Esri World Imagery** | satellite view (off by default) | your IP, tile coordinates, and the view's bounds (to label the imagery date) |
 | **Photon** (komoot's OpenStreetMap geocoder) | typing text that starts with a house number, and every search with "Use Astian Maps without Google" on | your IP, the typed text, a bias point (the map center or your position) |
@@ -240,13 +241,29 @@ Settings > "Save my trips" is a second switch and more revealing than diagnostic
 
 ## Community reports
 
-A report you send (police, a crash, a hazard, traffic...) is shown to other drivers in Astian
-Maps and on maps.astian.org with its type, spot, direction and time, until it expires: 30
-minutes to a day depending on the type, longer while other drivers confirm it. The first report
-shows this before anything is sent. You can take a report back for a few minutes after sending
-it. Settings > Navigation > "Community reports" turns the whole feature off: no reports are
-fetched, none are shown and the button goes away.
+Own reports can be viewed and sent from the map. External live alerts and spoken warnings
+require driving mode or car navigation. A report you send is
+shown to other Astian Maps drivers with its type, spot, heading and time until expiry. The first
+report explains this before sending. The server stores own reports in Supabase; it does not
+forward them through the web app. External live alerts are read directly by the phone.
+The phone keeps one normalized area snapshot in its private cache, excluded from Android Auto
+Backup. Saved alerts can be restored in the same area for up to 20 minutes, only before each
+incident expires, with the original successful-query time shown. The cache contains no raw
+provider responses or user profiles. Disabling road alerts or community reports deletes it;
+the system can also evict it. Retry deadlines are retained locally across app restarts.
 
-There is no passive traffic sharing: the app never sends your position or speed on its own.
+There is no passive traffic upload. While the map is open with reports enabled, area queries disclose
+an area around the fix to the corresponding service. The app sends an individual report or vote
+only after an explicit action. Settings > Navigation > "Community reports" stops fetching and
+showing reports. Leaving driving mode stops the external feed and destroys its page; own report delivery
+continues while the map is open.
+
+The backend stores salted reporter hashes and withdrawal-token hashes while a report is active.
+When it expires or ends, identities and individual votes are removed; the road event, times and
+counts remain as own road history. Rate-limit hashes expire separately. No account is required.
 
 *Something inaccurate here? Open an issue.*
+
+A road report can include the short affected street segment and its name. The app clips this
+from the map or the matching route; it never sends the complete planned trip with a report.
+Trip simulation cannot publish reports or votes from its simulated position.
