@@ -242,6 +242,7 @@ class NavSession @Inject constructor(
             this.planRoute = route
         }
         logRouteFigures("start", route)
+        voice.stop()
         voice.init(voiceEngine)
         lastRecheckMs = SystemClock.elapsedRealtime()
         tripStartMs = SystemClock.elapsedRealtime()
