@@ -46,7 +46,17 @@ object GlyphPackStore {
         else -> font
     }
 
-    fun installed(context: Context): Boolean = File(glyphRoot(context), "Noto Sans Regular/0-255.pbf").isFile
+    private val REQUIRED_STACKS = listOf("Noto Sans Regular", "Noto Sans Bold", "Noto Sans Italic")
+
+    fun installed(context: Context): Boolean = REQUIRED_STACKS.all {
+        File(glyphRoot(context), "$it/0-255.pbf").let { file -> file.isFile && file.length() > 0 }
+    }
+
+    fun spritesInstalled(context: Context): Boolean = SPRITES.all { sprite ->
+        listOf("$sprite.json", "$sprite.png", "$sprite@2x.json", "$sprite@2x.png").all {
+            File(spriteRoot(context), it).let { file -> file.isFile && file.length() > 0 }
+        }
+    }
 
     /** The style `glyphs` template for the installed pack, or null when it is not on disk. */
     fun glyphUrl(context: Context): String? =
@@ -65,7 +75,7 @@ object GlyphPackStore {
     fun ensureSprite(context: Context) {
         val root = spriteRoot(context)
         for (sprite in SPRITES) {
-            if (File(root, "$sprite@2x.png").isFile) continue
+            if (listOf("$sprite.json", "$sprite.png", "$sprite@2x.json", "$sprite@2x.png").all { File(root, it).let { file -> file.isFile && file.length() > 0 } }) continue
             runCatching {
                 root.mkdirs()
                 for (name in listOf("$sprite.json", "$sprite.png", "$sprite@2x.json", "$sprite@2x.png")) {
@@ -76,8 +86,9 @@ object GlyphPackStore {
     }
 
     /** Download and unzip the glyph pack if it is not installed. True when installed afterwards. */
-    suspend fun ensureInstalled(context: Context, http: OkHttpClient, refresh: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+    suspend fun ensureInstalled(context: Context, http: OkHttpClient, refresh: Boolean = false, active: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
+            if (!active()) return@withLock false
             val root = glyphRoot(context)
             // Staged and swapped beside the pack. The cache folder is always internal and the pack
             // can be on the card, and a rename across volumes fails after the old pack is gone.
@@ -92,11 +103,20 @@ object GlyphPackStore {
             runCatching {
                 client.newCall(Request.Builder().url(PACK_URL).build()).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    resp.body!!.byteStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    resp.body!!.byteStream().use { input -> tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            check(active()) { "canceled" }
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                        }
+                    } }
                 }
                 staging.deleteRecursively(); staging.mkdirs()
                 ZipInputStream(tmp.inputStream().buffered()).use { zip ->
                     while (true) {
+                        check(active()) { "canceled" }
                         val e = zip.nextEntry ?: break
                         if (e.isDirectory || !e.name.endsWith(".pbf")) { zip.closeEntry(); continue }
                         // "<stack>/<range>.pbf", possibly under a top folder in the archive
@@ -108,7 +128,8 @@ object GlyphPackStore {
                         zip.closeEntry()
                     }
                 }
-                check(File(staging, "Noto Sans Regular/0-255.pbf").isFile) { "pack has no Noto Sans Regular" }
+                check(active()) { "canceled" }
+                check(REQUIRED_STACKS.all { File(staging, "$it/0-255.pbf").length() > 0 }) { "pack has missing font stacks" }
                 File(staging, "version.txt").writeText(PACK_VERSION.toString())
                 old.deleteRecursively()
                 if (root.exists()) check(root.renameTo(old)) { "could not set the old pack aside" }
@@ -119,6 +140,7 @@ object GlyphPackStore {
                 true
             }.getOrElse {
                 tmp.delete(); staging.deleteRecursively()
+                if (it is kotlinx.coroutines.CancellationException) throw it
                 android.util.Log.w("AstianBasemap", "glyph pack install failed", it); installed(context)
             }
         }

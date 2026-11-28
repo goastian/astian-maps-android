@@ -47,31 +47,50 @@ class PoiPackStore @Inject constructor(
 
     /** Fetch the pack catalog. Same base shape as the routing manifest plus the update fields
      *  (rev / row counts / optional delta), so rows reuse [RoutingRegion]. */
-    suspend fun manifest(manifestUrl: String): List<RoutingRegion> = withContext(Dispatchers.IO) {
-        runCatching {
-            val json = http.newCall(Request.Builder().url(manifestUrl).build()).execute()
-                .use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body!!.string() }
-            val arr = JSONObject(json).getJSONArray("regions")
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                val b = o.getJSONArray("bbox")
-                val counts = o.optJSONObject("counts")?.let { c ->
-                    c.keys().asSequence().associateWith { k -> c.getLong(k) }
-                } ?: emptyMap()
-                val delta = o.optJSONObject("delta")
-                RoutingRegion(
-                    o.getString("id"), o.getString("name"), o.getString("url"), o.optInt("sizeMb"),
-                    b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3),
-                    installedMb = o.optInt("installedMb"),
-                    rev = o.optInt("rev"),
-                    counts = counts,
-                    deltaUrl = delta?.optString("url")?.takeIf { it.isNotBlank() },
-                    deltaFromRev = delta?.optInt("fromRev") ?: 0,
-                    deltaSizeMb = delta?.optInt("sizeMb") ?: 0,
-                )
-            }
-        }.getOrDefault(emptyList())
+    suspend fun manifest(manifestUrl: String): List<RoutingRegion> = try {
+        catalog(manifestUrl)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) { emptyList() }
+
+    suspend fun catalog(manifestUrl: String): List<RoutingRegion> = withContext(Dispatchers.IO) {
+        val json = http.newCall(Request.Builder().url(manifestUrl).build()).execute()
+            .use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body!!.string() }
+        val arr = JSONObject(json).getJSONArray("regions")
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val b = o.getJSONArray("bbox")
+            val counts = o.optJSONObject("counts")?.let { c ->
+                c.keys().asSequence().associateWith { k -> c.getLong(k) }
+            } ?: emptyMap()
+            val delta = o.optJSONObject("delta")
+            RoutingRegion(
+                o.getString("id"), o.getString("name"), o.getString("url"), o.optInt("sizeMb"),
+                b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3),
+                installedMb = o.optInt("installedMb"),
+                rev = o.optInt("rev"),
+                counts = counts,
+                deltaUrl = delta?.optString("url")?.takeIf { it.isNotBlank() },
+                deltaFromRev = delta?.optInt("fromRev") ?: 0,
+                deltaSizeMb = delta?.optInt("sizeMb") ?: 0,
+            )
+        }
     }
+
+
+    fun verified(id: String): Boolean = validDatabase(File(packsRoot, "$id.db"))
+
+    private fun validDatabase(file: File): Boolean = runCatching {
+        if (!file.isFile) return false
+        android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+            val integrity = db.rawQuery("PRAGMA quick_check(1)", null).use { it.moveToFirst() && it.getString(0) == "ok" }
+            val tables = db.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null).use { c ->
+                buildSet { while (c.moveToNext()) add(c.getString(0)) }
+            }
+            integrity && "poi" in tables && "addr" in tables &&
+                ("street" in tables || ("streetname" in tables && "streetpt" in tables))
+        }
+    }.getOrDefault(false)
 
     /** The installed revision of [id]'s pack, 0 when unknown (deleted, or installed before revs existed). */
     fun installedRev(id: String): Int = readRevs().optInt(id, 0)
@@ -117,17 +136,14 @@ class PoiPackStore @Inject constructor(
                     check(wrote) { "pack zip held no .db" }
                 }
             }
-            // SQLite magic check — a truncated/error body must not install as a "pack".
-            check(tmp.length() > 16 && tmp.inputStream().use { s ->
-                val magic = ByteArray(15); s.read(magic); String(magic) == "SQLite format 3"
-            }) { "downloaded pack is not a SQLite db" }
-            dest.delete()
+            check(active()) { "canceled" }
+            check(validDatabase(tmp)) { "downloaded pack is not a complete SQLite db" }
             check(tmp.renameTo(dest)) { "could not install pack (rename failed)" }
             writeRev(region.id, region.rev)
             registerPacks()
             onProgress(100)
             true
-        }.getOrElse { tmp.delete(); false }
+        }.getOrElse { tmp.delete(); if (it is kotlinx.coroutines.CancellationException) throw it; false }
     }
 
     /**

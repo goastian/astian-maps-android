@@ -1,5 +1,6 @@
 package org.astian.suite.maps.ui.map
 
+import org.astian.suite.maps.offline.label
 import org.astian.suite.maps.ui.icons.Sym
 import org.astian.suite.maps.ui.icons.SymOutlined
 
@@ -5752,6 +5753,8 @@ private fun RegionDownloadCard(name: String, places: Boolean, pct: Int, area: Bo
                         !area && stage == 1 -> stringResource(if (fileStep == 2) R.string.map_region_update_applying_map else R.string.map_region_update_applying, name)
                         !area && stage == 2 -> stringResource(if (fileStep == 2) R.string.map_region_update_full_map else R.string.map_region_update_full, name, pct)
                         places -> stringResource(R.string.map_region_places_downloading, name, pct)
+                        fileStep == 0 || fileStep == 3 -> name + " · " + stringResource(R.string.offline_component_progress,
+                            org.astian.suite.maps.offline.OfflinePart.entries.first { it.step == fileStep }.label(androidx.compose.ui.platform.LocalContext.current), pct)
                         fileStep == 1 -> stringResource(R.string.map_region_placesfile_downloading, name, pct)
                         fileStep == 2 -> stringResource(R.string.map_region_map_downloading, name, pct)
                         else -> stringResource(R.string.map_region_downloading, name, pct)

@@ -274,36 +274,60 @@ abstract class PmtilesRegionStore(
 
     fun installedIds(): Set<String> = installed().keys
 
-    suspend fun manifest(manifestUrl: String): List<Region> {
-        // The memo EXPIRES. A bake publishes a new revision while the app is running, and a process
-        // that lives for days would otherwise never see it: no Update offered, no delta taken.
-        cached?.let { if (SystemClock.elapsedRealtime() - cachedAtMs < MANIFEST_TTL_MS) return it }
-        // A missing or unreachable manifest is remembered for a while: this runs on every camera
-        // idle, and without the memo each pan retried the fetch.
-        if (SystemClock.elapsedRealtime() - lastMissMs < MISS_MEMO_MS) return emptyList()
-        val fetched = withContext(Dispatchers.IO) {
-            runCatching {
-                val json = http.newCall(Request.Builder().url(manifestUrl).build()).execute()
-                    .use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body!!.string() }
-                val arr = JSONObject(json).getJSONArray("regions")
-                (0 until arr.length()).map { i ->
-                    val o = arr.getJSONObject(i)
-                    val b = o.getJSONArray("bbox") // [S, W, N, E]
-                    val d = o.optJSONObject("delta")
-                    Region(
-                        o.getString("id"), o.optString("name", o.getString("id")), o.getString("url"), o.optDouble("sizeMb", 0.0),
-                        b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3), o.optInt("rev"),
-                        d?.let { Delta(it.optInt("fromRev"), it.getString("url"), it.optDouble("sizeMb", 0.0)) },
-                    )
-                }
-            }.getOrDefault(emptyList())
-        }
-        if (fetched.isNotEmpty()) {
-            cached = fetched
-            cachedAtMs = SystemClock.elapsedRealtime()
-        } else lastMissMs = SystemClock.elapsedRealtime()
-        return fetched
+    private var cachedUrl: String? = null
+
+    suspend fun manifest(manifestUrl: String): List<Region> = try {
+        catalog(manifestUrl)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
     }
+
+    suspend fun catalog(manifestUrl: String, refresh: Boolean = false): List<Region> = withContext(Dispatchers.IO) {
+        if (!refresh && cachedUrl == manifestUrl) {
+            cached?.let { if (SystemClock.elapsedRealtime() - cachedAtMs < MANIFEST_TTL_MS) return@withContext it }
+            if (lastMissMs > 0 && SystemClock.elapsedRealtime() - lastMissMs < MISS_MEMO_MS) {
+                throw java.io.IOException("catalog unavailable")
+            }
+        }
+        try {
+            val json = http.newCall(Request.Builder().url(manifestUrl).build()).execute()
+                .use { r -> if (!r.isSuccessful) error("HTTP ${r.code}"); r.body!!.string() }
+            val arr = JSONObject(json).getJSONArray("regions")
+            val fetched = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val b = o.getJSONArray("bbox")
+                val d = o.optJSONObject("delta")
+                Region(
+                    o.getString("id"), o.optString("name", o.getString("id")), o.getString("url"), o.optDouble("sizeMb", 0.0),
+                    b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3), o.optInt("rev"),
+                    d?.let { Delta(it.optInt("fromRev"), it.getString("url"), it.optDouble("sizeMb", 0.0)) },
+                )
+            }
+            cached = fetched
+            cachedUrl = manifestUrl
+            cachedAtMs = SystemClock.elapsedRealtime()
+            lastMissMs = 0
+            fetched
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            cachedUrl = manifestUrl
+            cached = null
+            lastMissMs = SystemClock.elapsedRealtime()
+            throw error
+        }
+    }
+
+    fun verified(id: String): Boolean = validArchive(fileFor(id))
+
+    private fun validArchive(file: File): Boolean = runCatching {
+        val h = PmtilesReader.header(file) ?: return false
+        h.rootOffset >= 127 && h.rootLength > 0 && h.rootOffset <= file.length() - h.rootLength &&
+            h.tileDataOffset in 127 until file.length() && PmtilesReader.entries(file)?.let { entries ->
+                entries.isNotEmpty() && entries.all { it.offset >= 0 && it.length > 0 && it.offset <= file.length() - h.tileDataOffset - it.length }
+            } == true
+    }.getOrDefault(false)
 
     /** The ONE source URI for [center]: the smallest installed archive covering it, else the smallest
      *  manifest region covering it. One, not every match: regions nest (a city test box inside its
@@ -364,7 +388,7 @@ abstract class PmtilesRegionStore(
      *  leaves the region as it was (the Update button used to delete first, 2026-09-22). */
     suspend fun download(region: Region, replace: Boolean = false, active: () -> Boolean = { true }, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
-            if (!replace && fileFor(region.id).exists()) { onProgress(100); return@withLock true }
+            if (!replace && verified(region.id)) { onProgress(100); return@withLock true }
             root.mkdirs()
             val file = fileFor(region.id)
             val tmp = File(root, "${region.id}.pmtiles.tmp")
@@ -388,7 +412,8 @@ abstract class PmtilesRegionStore(
                         }
                     }
                 }
-                check(tmp.length() > 127 && tmp.inputStream().use { s -> ByteArray(7).let { s.read(it); String(it) } } == "PMTiles") { "not a PMTiles archive" }
+                check(active()) { "canceled" }
+                check(validArchive(tmp)) { "not a complete PMTiles archive" }
                 check(tmp.renameTo(file)) { "rename failed" }
                 synchronized(indexLock) {
                     writeIndex(readIndex() + (region.id to doubleArrayOf(region.s, region.w, region.n, region.e)))
@@ -397,7 +422,7 @@ abstract class PmtilesRegionStore(
                 }
                 onProgress(100)
                 true
-            }.getOrElse { tmp.delete(); false }
+            }.getOrElse { tmp.delete(); if (it is kotlinx.coroutines.CancellationException) throw it; false }
         }
     }
 
@@ -503,7 +528,7 @@ abstract class PmtilesRegionStore(
         downloadMutex.withLock {
             runCatching {
                 root.mkdirs()
-                check(tmp.length() > 127 && tmp.inputStream().use { s -> ByteArray(7).let { s.read(it); String(it) } } == "PMTiles") { "not a PMTiles archive" }
+                check(validArchive(tmp)) { "not a complete PMTiles archive" }
                 val file = fileFor(id)
                 file.delete()
                 if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
@@ -513,7 +538,7 @@ abstract class PmtilesRegionStore(
                     writeDead(id, 0)
                 }
                 true
-            }.getOrElse { tmp.delete(); false }
+            }.getOrElse { tmp.delete(); if (it is kotlinx.coroutines.CancellationException) throw it; false }
         }
     }
 

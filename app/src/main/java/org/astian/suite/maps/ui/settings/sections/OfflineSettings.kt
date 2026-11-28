@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.astian.suite.maps.R
+import org.astian.suite.maps.offline.label
 import org.astian.suite.maps.offline.OfflineMaps
 import org.astian.suite.maps.ui.map.MapViewModel
 import org.astian.suite.maps.ui.settings.GroupDivider
@@ -515,7 +516,7 @@ private fun ParentRow(
     onToggle: () -> Unit,
 ) {
     val pieces = node.pieces
-    val missing = pieces.filter { it.id !in state.routingInstalledIds }
+    val missing = pieces.filter { state.regionDownloads[it.id]?.complete != true }
     val batchActive = state.regionQueueTotal > 0 && pieces.any { it.id == state.routingDownloadingId }
     // A shared parent pack counts once for the whole group, not once per piece.
     val sharedPacks = pieces.mapNotNull { p -> vm.autoPackFor(p)?.takeIf { it.id != p.id } }.distinctBy { it.id }
@@ -575,6 +576,8 @@ private fun RegionRow(
     subtitleSuffix: String? = null,
 ) {
     val installed = region.id in state.routingInstalledIds
+    val report = state.regionDownloads[region.id]
+    val context = LocalContext.current
     val downloading = state.routingDownloadingId == region.id
     // The region's own place pack, or its parent's for a piece of a split country or state.
     val pack = vm.packFor(region)
@@ -597,14 +600,17 @@ private fun RegionRow(
             Text(if (indent) pieceName(region) else region.name, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
             Text(
                 (if (subtitleSuffix != null) "$subtitleSuffix · " else "") + when {
+                    downloading && state.regionFileStep != null -> stringResource(R.string.offline_component_progress,
+                        org.astian.suite.maps.offline.OfflinePart.entries.first { it.step == state.regionFileStep }.label(context), state.regionFilePct)
                     downloading -> stringResource(R.string.settings_routing_downloading, state.routingDownloadPct)
                     (packDownloading || updating) && state.updateStage == 1 -> stringResource(R.string.settings_routing_applying)
                     (packDownloading || updating) && state.updateStage == 2 -> stringResource(R.string.settings_routing_full, if (packDownloading) state.poiPackDownloadPct else state.regionFilePct)
                     packDownloading -> stringResource(R.string.settings_routing_places_downloading, state.poiPackDownloadPct)
                     updating -> stringResource(R.string.settings_routing_updating, state.regionFilePct)
+                    report != null && !report.complete -> org.astian.suite.maps.offline.regionDownloadDescription(context, report)
                     updateAvailable -> stringResource(R.string.settings_routing_update_available) + updatedOn(vm.regionInstalledRev(region))
-                    installed && packInstalled -> stringResource(R.string.settings_routing_installed_places) + updatedOn(vm.regionInstalledRev(region))
-                    installed -> stringResource(R.string.settings_routing_installed) + updatedOn(vm.regionInstalledRev(region))
+                    report != null -> org.astian.suite.maps.offline.regionDownloadDescription(context, report)
+                    installed -> stringResource(R.string.offline_region_legacy)
                     here -> stringResource(R.string.settings_routing_size_installed_here, fmtMb(regionInstalledMb(region, packRegion, state.regionExtrasMb[region.id] ?: 0)))
                     else -> stringResource(R.string.settings_routing_size_installed, fmtMb(regionInstalledMb(region, packRegion, state.regionExtrasMb[region.id] ?: 0)))
                 },
@@ -634,6 +640,17 @@ private fun RegionRow(
                     onClick = { vm.cancelRegionDownload() },
                     modifier = Modifier.dpadFocusKept(keeper).dpadHighlight(androidx.compose.foundation.shape.CircleShape),
                 ) { Text(stringResource(R.string.settings_cancel)) }
+            }
+            (installed && report == null) || (report != null && !report.complete) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                DpadFocusHandoff(keeper)
+                FilledTonalButton(
+                    onClick = { vm.downloadRoutingGraph(region, includeSharedPack = true) },
+                    enabled = state.routingDownloadingId == null && state.poiPackDownloadingId == null && state.regionUpdatingId == null,
+                    modifier = Modifier.dpadFocusKept(keeper),
+                ) { Text(stringResource(if (report == null) R.string.offline_check_download else R.string.offline_complete_download)) }
+                IconButton(onClick = { vm.deleteRoutingGraph(region.id) }) {
+                    Icon(Sym.Delete, contentDescription = stringResource(R.string.settings_routing_remove))
+                }
             }
             updateAvailable -> Row(verticalAlignment = Alignment.CenterVertically) {
                 DpadFocusHandoff(keeper)

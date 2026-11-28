@@ -54,6 +54,10 @@ class ObfStore @Inject constructor(
     fun installedIds(): Set<String> =
         readIndex().keys.filter { File(root, "$it.obf").let { f -> f.exists() && f.length() > 0 } }.toSet()
 
+    fun verified(id: String): Boolean = id in installedIds() && validObf(File(root, "$id.obf"))
+
+    private fun validObf(file: File): Boolean = org.astian.suite.maps.core.data.ObfFileVerifier.verified(file)
+
     /** Download [region]'s obf to `obf/<id>.obf` and register it. 0..100 progress. [active]
      *  false mid-stream aborts quietly (the cancel button's hook, same contract as
      *  the old graph download). */
@@ -88,13 +92,13 @@ class ObfStore @Inject constructor(
             // An obf leads with its version varint inside a protobuf frame; the cheap sanity check
             // is size + the reader opening it, which the engine does lazily. Guard the obvious:
             // a truncated/error body must not register as a region.
-            check(tmp.length() > 1024) { "downloaded obf is implausibly small" }
-            dest.delete()
+            check(active()) { "canceled" }
+            check(validObf(tmp)) { "downloaded obf has no readable routing data" }
             check(tmp.renameTo(dest)) { "could not install obf (rename failed)" }
             synchronized(indexLock) { writeIndex(readIndex() + (region.id to doubleArrayOf(region.s, region.w, region.n, region.e))) }
             onProgress(100)
             true
-        }.getOrElse { tmp.delete(); false }
+        }.getOrElse { tmp.delete(); if (it is kotlinx.coroutines.CancellationException) throw it; false }
     }
 
     /** Install an obf already on disk (a grid cell's part, unpacked from its zip) as [id] over [box]

@@ -420,6 +420,7 @@ data class MapUiState(
     val updateDownloadPct: Int? = null, // non-null while the update APK downloads
     // Offline routing (downloadable per-region CH graphs — Settings → Offline routing)
     val routingRegions: List<org.astian.suite.maps.offline.RoutingRegion> = emptyList(),
+    val regionDownloads: Map<String, org.astian.suite.maps.offline.RegionDownloadReport> = emptyMap(),
     val routingInstalledIds: Set<String> = emptySet(), // region ids whose graphs are on disk
     val routingOffer: org.astian.suite.maps.offline.RoutingRegion? = null, // one-time "download routing for your area" prompt
     val regionExtrasMb: Map<String, Int> = emptyMap(), // places + offline map MB a region download adds, by routing region id
@@ -498,6 +499,7 @@ class MapViewModel @Inject constructor(
     private val webPopularTimes: org.astian.suite.maps.web.WebPopularTimesFetcher,
     private val tripStore: org.astian.suite.maps.replay.TripStore,
     private val regionCatalog: org.astian.suite.maps.offline.RegionCatalog,
+    private val regionDownloader: org.astian.suite.maps.offline.RegionDownloader,
     private val poiPackStore: org.astian.suite.maps.offline.PoiPackStore,
     private val obfStore: org.astian.suite.maps.offline.ObfStore,
     private val overlayStore: org.astian.suite.maps.offline.OverlayTileStore,
@@ -1755,7 +1757,7 @@ class MapViewModel @Inject constructor(
      *  country from its state or province pieces). */
     fun downloadRoutingGraphs(regions: List<org.astian.suite.maps.offline.RoutingRegion>) {
         if (_state.value.routingDownloadingId != null) return
-        val todo = regions.filter { it.id !in _state.value.routingInstalledIds }
+        val todo = regions.filter { _state.value.regionDownloads[it.id]?.complete != true }
         if (todo.isEmpty()) return
         regionQueue.clear()
         regionQueue.addAll(todo.drop(1))
@@ -8917,6 +8919,7 @@ class MapViewModel @Inject constructor(
                 it.copy(
                     routingInstalledIds = obfStore.installedIds(), poiPackInstalledIds = poiPackStore.installedIds(), cellsInstalled = emptyList(),
                     placesOverlays = emptyList(), basemapArchive = null, buildingOverlays = emptyList(), addressOverlays = emptyList(),
+                    regionDownloads = emptyMap(),
                 )
             }
             refreshPlacesOverlays()
@@ -9217,15 +9220,7 @@ class MapViewModel @Inject constructor(
      *  no piece of its own inside (a small country inside a bigger box)
      *  still gets the smallest archive covering its center. */
     private fun archivesFor(region: org.astian.suite.maps.offline.RoutingRegion, regions: List<org.astian.suite.maps.offline.PmtilesRegionStore.Region>): List<org.astian.suite.maps.offline.PmtilesRegionStore.Region> {
-        // The bakes share region ids, so the matching archive is the answer. The center rule alone
-        // also pulled every archive whose center fell in the region's buffered box: a Northern
-        // California download took the whole-state places file, a city test bake and Nevada's
-        // places and map (1.5 GB for an 800 MB region, 2026-09-17).
-        regions.firstOrNull { it.id == region.id }?.let { return listOf(it) }
-        val inside = regions.filter { p -> region.covers((p.s + p.n) / 2, (p.w + p.e) / 2) }
-        return inside.ifEmpty {
-            listOfNotNull(regions.filter { it.covers((region.s + region.n) / 2, (region.w + region.e) / 2) }.minByOrNull { it.area() })
-        }
+        return org.astian.suite.maps.offline.regionArchivesFor(region, regions)
     }
 
     /** What a region download adds on top of the routing file and place pack: the places archive
@@ -10159,6 +10154,8 @@ class MapViewModel @Inject constructor(
     fun refreshRoutingRegions() {
         _state.update { it.copy(routingInstalledIds = obfStore.installedIds()) }
         viewModelScope.launch {
+            val reports = regionDownloader.reports()
+            _state.update { it.copy(regionDownloads = reports) }
             val regions = regionCatalog.manifest(org.astian.suite.maps.core.config.AstianLinks.obfManifest())
             _state.update { it.copy(routingRegions = regions) }
             val extras = regionExtrasMb(regions)
@@ -10178,56 +10175,42 @@ class MapViewModel @Inject constructor(
 
     /** Download + install [region]'s obf for fully-offline routing in that area, then the
      *  region's PLACE pack (whole-region POIs + addresses) so search/geocoding covers it offline too. */
-    fun downloadRoutingGraph(region: org.astian.suite.maps.offline.RoutingRegion) {
-        if (_state.value.routingDownloadingId != null) return
+    fun downloadRoutingGraph(region: org.astian.suite.maps.offline.RoutingRegion, includeSharedPack: Boolean = false) {
+        if (_state.value.routingDownloadingId != null || _state.value.regionUpdatingId != null || _state.value.poiPackDownloadingId != null) return
         regionCancel.set(false)
         _state.update { it.copy(routingDownloadingId = region.id, routingDownloadPct = 0, regionDownloadName = region.name) }
         downloadLaunch(region.name) {
-            val ok = obfStore.download(region, active = { !regionCancel.get() }) { pct ->
-                _state.update { it.copy(routingDownloadPct = pct) }
-            }
-            if (ok) obfStore.writeRev(region.id, region.rev)
-            _state.update {
-                it.copy(routingDownloadingId = null, routingInstalledIds = obfStore.installedIds())
-            }
-            // Success is announced once the WHOLE region is in (below); canceled stays quiet.
-            if (!ok && !regionCancel.get()) showStatus(appContext.getString(R.string.mapvm_offline_routing_failed))
-            // The rest of the region, in ONE flow under one card (2026-09-23): the place pack, the
-            // Astian Maps places file (Settings > Offline maps toggle, on by default) and the map itself.
-            // They used to run as separate silent jobs after the pack's "ready" line, so the card
-            // went away while the map, the biggest piece, was still downloading: a user turned
-            // Wi-Fi off at "places ready" and got a gray map. "Ready" is said once, at the end.
-            if (ok) {
-                val packOk = !regionCancel.get() && downloadPoiPack(region, chained = true)
-                val placesOk = !org.astian.suite.maps.ui.MapPoiPrefs.placesWithDownloads.value ||
-                    (!regionCancel.get() && fetchRegionArchives(region, placesStore, org.astian.suite.maps.core.config.AstianLinks.placesManifest(), 1).also { if (it) refreshPlacesOverlays() })
-                val mapOk = !regionCancel.get() && fetchRegionArchives(region, basemapStore, org.astian.suite.maps.core.config.AstianLinks.basemapManifest(), 2)
-                android.util.Log.i("AstianRegion", "${region.id}: pack=$packOk places=$placesOk map=$mapOk canceled=${regionCancel.get()}")
-                // The whole region now holds everything its grid cells did (SPEC 7.6.5): drop them,
-                // or offline search answers from both packs and lists every place twice.
-                // Only once the region's own files are really on the phone: both steps above also
-                // answer "complete" when nothing is published for the region, when its pack is a
-                // big shared one that does not ride along, and when a manifest could not be read.
-                if (packOk && placesOk && cellStore.installed().any { it.regionId == region.id } && regionPlacesInstalled(region)) {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) { runCatching { cellStore.deleteRegion(region.id) } }
-                    _state.update { it.copy(cellsInstalled = cellStore.installed()) }
+            try {
+                val report = regionDownloader.download(
+                    region, org.astian.suite.maps.ui.MapPoiPrefs.placesWithDownloads.value, includeSharedPack,
+                    active = { !regionCancel.get() },
+                    onProgress = { part, pct ->
+                        _state.update { it.copy(
+                            regionFileStep = part.step.takeIf { step -> step >= 0 }, regionFilePct = pct,
+                            routingDownloadPct = if (part == org.astian.suite.maps.offline.OfflinePart.ROUTING) pct else it.routingDownloadPct,
+                        ) }
+                    },
+                    onResult = { result -> _state.update { it.copy(regionDownloads = it.regionDownloads + (region.id to result)) } },
+                )
+                if (report.searchAvailable && report.parts[org.astian.suite.maps.offline.OfflinePart.PLACES]?.let {
+                        it.available || it.state == org.astian.suite.maps.offline.OfflineDownloadState.SKIPPED
+                    } == true && cellStore.installed().any { it.regionId == region.id }) {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { cellStore.deleteRegion(region.id) }
                 }
-                if (mapOk) {
-                    org.astian.suite.maps.offline.GlyphPackStore.ensureInstalled(appContext, http)
-                    ensureWorldBasemap()
-                    refreshBasemapArchive()
-                }
-                _state.update { it.copy(regionDownloadName = null, regionFileStep = null) }
-                if (!regionCancel.get()) {
-                    showStatus(
-                        if (packOk && placesOk && mapOk) appContext.getString(R.string.mapvm_region_ready, region.name)
-                        else appContext.getString(R.string.mapvm_region_incomplete, region.name),
-                    )
-                }
+                refreshPlacesOverlays()
+                refreshBasemapArchive()
+                if (!regionCancel.get()) showStatus(org.astian.suite.maps.offline.regionDownloadDescription(appContext, report))
+                if (!regionCancel.get() && report.mapAvailable) ensureWorldBasemap()
+            } finally {
+                _state.update { it.copy(
+                    routingDownloadingId = null, regionDownloadName = null, regionFileStep = null,
+                    routingInstalledIds = obfStore.installedIds(), poiPackInstalledIds = poiPackStore.installedIds(),
+                    poiPackInstalledRevs = poiPackStore.installedIds().associateWith { id -> poiPackStore.installedRev(id) },
+                    cellsInstalled = cellStore.installed(),
+                ) }
                 refreshRegionUpdates()
-            } else _state.update { it.copy(regionDownloadName = null) }
-            // A "download all" batch continues with the next piece (the queue is empty otherwise).
-            startNextQueuedRegion()
+                startNextQueuedRegion()
+            }
         }
     }
 
@@ -10307,18 +10290,13 @@ class MapViewModel @Inject constructor(
         store: org.astian.suite.maps.offline.PmtilesRegionStore,
         manifestUrl: String,
         step: Int,
-    ): Boolean {
-        val picks = archivesFor(region, runCatching { store.manifest(manifestUrl) }.getOrDefault(emptyList()))
-        var ok = true
-        for (p in picks) {
-            if (regionCancel.get()) return false
-            if (p.id in store.installedIds()) continue
-            _state.update { it.copy(regionFileStep = step, regionFilePct = 0, regionDownloadName = it.regionDownloadName ?: region.name) }
-            val got = store.download(p, active = { !regionCancel.get() }) { pct -> _state.update { it.copy(regionFilePct = pct) } }
-            if (!got) ok = false
-        }
-        _state.update { it.copy(regionFileStep = null) }
-        return ok // no archive published for the region counts as complete: there is nothing to finish
+    ): org.astian.suite.maps.offline.OfflineComponentResult {
+        _state.update { it.copy(regionFileStep = step, regionFilePct = 0, regionDownloadName = it.regionDownloadName ?: region.name) }
+        return try {
+            regionDownloader.fetchRegionArchives(region, store, manifestUrl, active = { !regionCancel.get() }) { pct ->
+                _state.update { it.copy(regionFilePct = pct) }
+            }
+        } finally { _state.update { it.copy(regionFileStep = null) } }
     }
 
     /** Settings "Get places" / "Update places" on an installed routing region — pulls or refreshes just
@@ -10346,6 +10324,7 @@ class MapViewModel @Inject constructor(
             val mapMissing = archivesFor(r, mapsAll).any { it.id !in basemapStore.installedIds() }
             if (placesMissing || places.any { inside(it.s, it.w, it.n, it.e) }) kinds += "places"
             if (mapMissing || maps.any { inside(it.s, it.w, it.n, it.e) }) kinds += "map"
+            if (_state.value.regionDownloads[r.id]?.complete == false) kinds += "incomplete"
             if (kinds.isNotEmpty()) out[r.id] = kinds
         }
         val cellUpdates = runCatching { newerCells() }.getOrDefault(emptyMap())
@@ -10449,6 +10428,21 @@ class MapViewModel @Inject constructor(
     /** One region's update, the body of [updateRegion]: the pack, then the places, the map and
      *  the routing file, each only when newer, with the row's state along the way. */
     private suspend fun updateRegionNow(region: org.astian.suite.maps.offline.RoutingRegion) {
+        if (_state.value.regionDownloads[region.id]?.complete == false) {
+            try {
+                val report = regionDownloader.download(region, org.astian.suite.maps.ui.MapPoiPrefs.placesWithDownloads.value,
+                    includeSharedPack = true, active = { !regionCancel.get() },
+                    onProgress = { part, pct -> _state.update { it.copy(regionFileStep = part.step.takeIf { step -> step >= 0 }, regionFilePct = pct) } },
+                    onResult = { report -> _state.update { it.copy(regionDownloads = it.regionDownloads + (region.id to report)) } })
+                refreshPlacesOverlays()
+                refreshBasemapArchive()
+                if (!regionCancel.get()) showStatus(org.astian.suite.maps.offline.regionDownloadDescription(appContext, report))
+            } finally {
+                _state.update { it.copy(regionDownloadName = null, regionFileStep = null, regionUpdatingId = if (updatingAll) it.regionUpdatingId else null) }
+                refreshRegionUpdates()
+            }
+            return
+        }
           try {
             val kinds = _state.value.regionUpdates[region.id].orEmpty()
             val packRegion = packFor(region) // its own pack or its parent's
@@ -10469,7 +10463,7 @@ class MapViewModel @Inject constructor(
                 basemapStore.updatable(basemapStore.manifest(org.astian.suite.maps.core.config.AstianLinks.basemapManifest()))
                     .filter { inside(it.s, it.w, it.n, it.e) }
                     .forEach { if (!regionCancel.get()) refreshArchive(basemapStore, it, step = 2) }
-                if (!regionCancel.get() && fetchRegionArchives(region, basemapStore, org.astian.suite.maps.core.config.AstianLinks.basemapManifest(), 2)) {
+                if (!regionCancel.get() && fetchRegionArchives(region, basemapStore, org.astian.suite.maps.core.config.AstianLinks.basemapManifest(), 2).available) {
                     org.astian.suite.maps.offline.GlyphPackStore.ensureInstalled(appContext, http)
                     ensureWorldBasemap()
                 }
@@ -10521,6 +10515,8 @@ class MapViewModel @Inject constructor(
         overlayManifestCache?.firstOrNull { it.id == id }?.let { doubleArrayOf(it.s, it.w, it.n, it.e) }
 
     fun deleteRoutingGraph(id: String) {
+        regionDownloader.forget(id)
+        _state.update { it.copy(regionDownloads = it.regionDownloads - id) }
         obfStore.delete(id)
         // The place pack rides with the region: remove them together. A shared parent pack stays
         // while another installed piece of the same country or state still uses it.
