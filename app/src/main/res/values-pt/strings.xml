@@ -1490,4 +1490,21 @@
     </plurals>
     <string name="bulk_done">Seleção terminada</string>
     <string name="bulk_moved">%1$d movido para %2$s</string>
+    <string name="offline_part_routing">Percursos</string>
+    <string name="offline_part_search">Pesquisa de locais</string>
+    <string name="offline_part_places">Camada de locais</string>
+    <string name="offline_part_map">Mapa</string>
+    <string name="offline_part_glyphs">Etiquetas e símbolos do mapa</string>
+    <string name="offline_available">Disponível offline: %1$s</string>
+    <string name="offline_missing">Em falta: %1$s</string>
+    <string name="offline_status_catalog_failed">catálogo indisponível</string>
+    <string name="offline_status_not_published">não publicado para esta região</string>
+    <string name="offline_status_failed">falha na transferência ou ficheiro inválido</string>
+    <string name="offline_status_cancelled">cancelado</string>
+    <string name="offline_status_pending">ainda não verificado</string>
+    <string name="offline_status_deferred">pacote partilhado de locais não transferido</string>
+    <string name="offline_complete_download">Concluir transferência</string>
+    <string name="offline_check_download">Verificar e concluir</string>
+    <string name="offline_region_legacy">Percursos guardados. Verifique o mapa e os locais antes de ficar offline.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

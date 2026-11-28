@@ -288,4 +288,21 @@
     <string name="exp_chooser_via">Bi riya %1$s</string>
     <string name="exp_chooser_more">Bêtir vebijêrk</string>
     <string name="exp_chooser_add_stops">Rawestgehan tevlî bike</string>
+    <string name="offline_part_routing">Rê</string>
+    <string name="offline_part_search">Lêgerîna cihan</string>
+    <string name="offline_part_places">Qata cihan</string>
+    <string name="offline_part_map">Nexşe</string>
+    <string name="offline_part_glyphs">Nav û sembolên nexşeyê</string>
+    <string name="offline_available">Derhêl berdest e: %1$s</string>
+    <string name="offline_missing">Kêm e: %1$s</string>
+    <string name="offline_status_catalog_failed">katalog ne berdest e</string>
+    <string name="offline_status_not_published">ji bo vê herêmê nehatiye weşandin</string>
+    <string name="offline_status_failed">daxistin bi ser neket an pel nederbasdar e</string>
+    <string name="offline_status_cancelled">hat betalkirin</string>
+    <string name="offline_status_pending">hê nehatiye kontrolkirin</string>
+    <string name="offline_status_deferred">pakêta hevpar a cihan nehatiye daxistin</string>
+    <string name="offline_complete_download">Daxistinê temam bike</string>
+    <string name="offline_check_download">Kontrol bike û temam bike</string>
+    <string name="offline_region_legacy">Rê hatine tomarkirin. Berî ku bê girêdan bimînî, nexşe û cihan kontrol bike.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

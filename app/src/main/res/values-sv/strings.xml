@@ -1340,4 +1340,21 @@
     <string name="trip_shortcut_unsupported">Den här startskärmen kan inte fästa genvägar</string>
     <string name="trip_shortcut_themed">Som ikoner med tema</string>
     <string name="settings_places_source_note">Att söka eller trycka på en plats frågar fortfarande Google om öppettider, recensioner och foton, vilket du än väljer.</string>
+    <string name="offline_part_routing">Rutter</string>
+    <string name="offline_part_search">Sökning efter platser</string>
+    <string name="offline_part_places">Platslager</string>
+    <string name="offline_part_map">Karta</string>
+    <string name="offline_part_glyphs">Kartetiketter och symboler</string>
+    <string name="offline_available">Tillgängligt offline: %1$s</string>
+    <string name="offline_missing">Saknas: %1$s</string>
+    <string name="offline_status_catalog_failed">katalogen är inte tillgänglig</string>
+    <string name="offline_status_not_published">inte publicerat för den här regionen</string>
+    <string name="offline_status_failed">hämtningen misslyckades eller filen är ogiltig</string>
+    <string name="offline_status_cancelled">avbrutet</string>
+    <string name="offline_status_pending">inte kontrollerat ännu</string>
+    <string name="offline_status_deferred">det gemensamma platspaketet har inte hämtats</string>
+    <string name="offline_complete_download">Slutför hämtningen</string>
+    <string name="offline_check_download">Kontrollera och slutför</string>
+    <string name="offline_region_legacy">Rutterna har sparats. Kontrollera kartan och platserna innan du kopplar från nätet.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

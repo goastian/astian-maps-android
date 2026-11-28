@@ -1469,4 +1469,21 @@
     <string name="nav_bridge_opening_ahead">Brücke in Sicht: Eröffnung in %1$s geplant</string>
     <string name="settings_project_site_button">Website</string>
     <string name="settings_takeout_imported_none">Es konnte kein Eintrag in der Liste gefunden werden, daher wurde %1$s nicht erstellt.</string>
+    <string name="offline_part_routing">Routen</string>
+    <string name="offline_part_search">Orte suchen</string>
+    <string name="offline_part_places">Ebene mit Orten</string>
+    <string name="offline_part_map">Karte</string>
+    <string name="offline_part_glyphs">Kartenbeschriftungen und Symbole</string>
+    <string name="offline_available">Offline verfügbar: %1$s</string>
+    <string name="offline_missing">Fehlend: %1$s</string>
+    <string name="offline_status_catalog_failed">Katalog nicht verfügbar</string>
+    <string name="offline_status_not_published">für diese Region nicht veröffentlicht</string>
+    <string name="offline_status_failed">Download fehlgeschlagen oder Datei ungültig</string>
+    <string name="offline_status_cancelled">abgebrochen</string>
+    <string name="offline_status_pending">noch nicht geprüft</string>
+    <string name="offline_status_deferred">gemeinsames Ortepaket nicht heruntergeladen</string>
+    <string name="offline_complete_download">Download vervollständigen</string>
+    <string name="offline_check_download">Prüfen und vervollständigen</string>
+    <string name="offline_region_legacy">Routen gespeichert. Prüfe die Karte und die Orte, bevor du offline gehst.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

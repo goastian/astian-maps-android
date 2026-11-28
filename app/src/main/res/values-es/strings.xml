@@ -1480,4 +1480,21 @@
     <string name="road_alerts_delay">+%d min de demora</string>
     <string name="road_alerts_checked">Consultado hace %d s</string>
     <string name="community_simulation_read_only">Simulación de viaje: no se pueden enviar reportes desde una posición simulada.</string>
+    <string name="offline_part_routing">Rutas</string>
+    <string name="offline_part_search">Búsqueda de lugares</string>
+    <string name="offline_part_places">Capa de lugares</string>
+    <string name="offline_part_map">Mapa</string>
+    <string name="offline_part_glyphs">Textos y símbolos del mapa</string>
+    <string name="offline_available">Disponible sin conexión: %1$s</string>
+    <string name="offline_missing">Falta: %1$s</string>
+    <string name="offline_status_catalog_failed">catálogo no disponible</string>
+    <string name="offline_status_not_published">no publicado para esta región</string>
+    <string name="offline_status_failed">descarga fallida o archivo no válido</string>
+    <string name="offline_status_cancelled">cancelado</string>
+    <string name="offline_status_pending">pendiente de comprobar</string>
+    <string name="offline_status_deferred">paquete compartido de lugares sin descargar</string>
+    <string name="offline_complete_download">Completar descarga</string>
+    <string name="offline_check_download">Comprobar y completar</string>
+    <string name="offline_region_legacy">Rutas guardadas. Comprueba el mapa y los lugares antes de desconectarte.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

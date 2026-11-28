@@ -1328,4 +1328,21 @@
     <string name="trip_shortcut_unsupported">Esta tela inicial não permite fixar atalhos</string>
     <string name="trip_shortcut_themed">Como os ícones com tema</string>
     <string name="settings_places_source_note">Pesquisar ou tocar em um local continua consultando o Google para horários, avaliações e fotos, seja qual for a opção escolhida.</string>
+    <string name="offline_part_routing">Rotas</string>
+    <string name="offline_part_search">Pesquisa de locais</string>
+    <string name="offline_part_places">Camada de locais</string>
+    <string name="offline_part_map">Mapa</string>
+    <string name="offline_part_glyphs">Rótulos e símbolos do mapa</string>
+    <string name="offline_available">Disponível off-line: %1$s</string>
+    <string name="offline_missing">Faltando: %1$s</string>
+    <string name="offline_status_catalog_failed">catálogo indisponível</string>
+    <string name="offline_status_not_published">não publicado para esta região</string>
+    <string name="offline_status_failed">falha no download ou arquivo inválido</string>
+    <string name="offline_status_cancelled">cancelado</string>
+    <string name="offline_status_pending">ainda não verificado</string>
+    <string name="offline_status_deferred">pacote compartilhado de locais não baixado</string>
+    <string name="offline_complete_download">Concluir download</string>
+    <string name="offline_check_download">Verificar e concluir</string>
+    <string name="offline_region_legacy">Rotas salvas. Confira o mapa e os locais antes de ficar off-line.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

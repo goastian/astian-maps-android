@@ -1,3 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="offline_part_routing">المسارات</string>
+    <string name="offline_part_search">البحث عن الأماكن</string>
+    <string name="offline_part_places">طبقة الأماكن</string>
+    <string name="offline_part_map">الخريطة</string>
+    <string name="offline_part_glyphs">تسميات الخريطة ورموزها</string>
+    <string name="offline_available">متاح دون اتصال: %1$s</string>
+    <string name="offline_missing">المكونات الناقصة: %1$s</string>
+    <string name="offline_status_catalog_failed">الكتالوج غير متاح</string>
+    <string name="offline_status_not_published">غير منشور لهذه المنطقة</string>
+    <string name="offline_status_failed">فشل التنزيل أو الملف غير صالح</string>
+    <string name="offline_status_cancelled">تم الإلغاء</string>
+    <string name="offline_status_pending">لم يتم التحقق بعد</string>
+    <string name="offline_status_deferred">لم يتم تنزيل حزمة الأماكن المشتركة</string>
+    <string name="offline_complete_download">إكمال التنزيل</string>
+    <string name="offline_check_download">التحقق والإكمال</string>
+    <string name="offline_region_legacy">تم حفظ المسارات. تحقق من الخريطة والأماكن قبل قطع الاتصال.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

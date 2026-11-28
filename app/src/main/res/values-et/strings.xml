@@ -85,4 +85,21 @@
     <string name="search_close_cd">Sulge otsing</string>
     <string name="search_fill_cd">Pane otsingukasti</string>
     <string name="search_placeholder">Otsi</string>
+    <string name="offline_part_routing">Marsruudid</string>
+    <string name="offline_part_search">Kohtade otsing</string>
+    <string name="offline_part_places">Kohtade kiht</string>
+    <string name="offline_part_map">Kaart</string>
+    <string name="offline_part_glyphs">Kaardi sildid ja sümbolid</string>
+    <string name="offline_available">Ühenduseta saadaval: %1$s</string>
+    <string name="offline_missing">Puuduvad osad: %1$s</string>
+    <string name="offline_status_catalog_failed">kataloog pole saadaval</string>
+    <string name="offline_status_not_published">selle piirkonna jaoks avaldamata</string>
+    <string name="offline_status_failed">allalaadimine nurjus või fail on vigane</string>
+    <string name="offline_status_cancelled">tühistatud</string>
+    <string name="offline_status_pending">veel kontrollimata</string>
+    <string name="offline_status_deferred">ühist kohtade paketti pole alla laaditud</string>
+    <string name="offline_complete_download">Lõpeta allalaadimine</string>
+    <string name="offline_check_download">Kontrolli ja lõpeta</string>
+    <string name="offline_region_legacy">Marsruudid on salvestatud. Kontrolli kaarti ja kohti enne võrguühenduse katkestamist.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

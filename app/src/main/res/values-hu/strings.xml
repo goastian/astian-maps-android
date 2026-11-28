@@ -1291,4 +1291,21 @@
     <string name="trip_shortcut_unsupported">Ez a kezdőképernyő nem tud parancsikonokat kitűzni</string>
     <string name="trip_shortcut_themed">A témázott ikonokhoz igazítva</string>
     <string name="settings_places_source_note">A keresés vagy egy helyre koppintás bármelyik beállításnál a Google-től kéri le a nyitvatartást, a véleményeket és a fotókat.</string>
+    <string name="offline_part_routing">Útvonalak</string>
+    <string name="offline_part_search">Helyek keresése</string>
+    <string name="offline_part_places">Helyek rétege</string>
+    <string name="offline_part_map">Térkép</string>
+    <string name="offline_part_glyphs">Térképfeliratok és szimbólumok</string>
+    <string name="offline_available">Offline elérhető: %1$s</string>
+    <string name="offline_missing">Hiányzik: %1$s</string>
+    <string name="offline_status_catalog_failed">a katalógus nem érhető el</string>
+    <string name="offline_status_not_published">ehhez a régióhoz nincs közzétéve</string>
+    <string name="offline_status_failed">a letöltés sikertelen vagy a fájl érvénytelen</string>
+    <string name="offline_status_cancelled">megszakítva</string>
+    <string name="offline_status_pending">még nincs ellenőrizve</string>
+    <string name="offline_status_deferred">a közös helycsomag nincs letöltve</string>
+    <string name="offline_complete_download">Letöltés befejezése</string>
+    <string name="offline_check_download">Ellenőrzés és kiegészítés</string>
+    <string name="offline_region_legacy">Útvonalak mentve. Ellenőrizd a térképet és a helyeket, mielőtt offline módba váltasz.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

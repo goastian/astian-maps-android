@@ -1551,4 +1551,21 @@
     <string name="list_sound_low">Niski ton</string>
     <string name="link_trip_pick_start">Miejsce początkowe</string>
     <string name="link_trip_start_title">Miejsce początkowe nie zostało odnalezione</string>
+    <string name="offline_part_routing">Trasy</string>
+    <string name="offline_part_search">Wyszukiwanie miejsc</string>
+    <string name="offline_part_places">Warstwa miejsc</string>
+    <string name="offline_part_map">Mapa</string>
+    <string name="offline_part_glyphs">Etykiety i symbole mapy</string>
+    <string name="offline_available">Dostępne offline: %1$s</string>
+    <string name="offline_missing">Brakuje: %1$s</string>
+    <string name="offline_status_catalog_failed">katalog niedostępny</string>
+    <string name="offline_status_not_published">nie opublikowano dla tego regionu</string>
+    <string name="offline_status_failed">pobieranie nie powiodło się lub plik jest nieprawidłowy</string>
+    <string name="offline_status_cancelled">anulowano</string>
+    <string name="offline_status_pending">jeszcze nie sprawdzono</string>
+    <string name="offline_status_deferred">nie pobrano wspólnego pakietu miejsc</string>
+    <string name="offline_complete_download">Dokończ pobieranie</string>
+    <string name="offline_check_download">Sprawdź i uzupełnij</string>
+    <string name="offline_region_legacy">Trasy zapisane. Sprawdź mapę i miejsca przed przejściem w tryb offline.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

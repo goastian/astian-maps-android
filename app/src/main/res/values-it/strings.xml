@@ -1394,4 +1394,21 @@
     <string name="settings_start_view_place">Un posto che ho scelto</string>
     <string name="settings_start_view_use_current">Utilizza la vista attuale della mappa</string>
     <string name="settings_start_view_drive">Modalità guida</string>
+    <string name="offline_part_routing">Percorsi</string>
+    <string name="offline_part_search">Ricerca di luoghi</string>
+    <string name="offline_part_places">Livello dei luoghi</string>
+    <string name="offline_part_map">Mappa</string>
+    <string name="offline_part_glyphs">Etichette e simboli della mappa</string>
+    <string name="offline_available">Disponibile offline: %1$s</string>
+    <string name="offline_missing">Componenti mancanti: %1$s</string>
+    <string name="offline_status_catalog_failed">catalogo non disponibile</string>
+    <string name="offline_status_not_published">non pubblicato per questa regione</string>
+    <string name="offline_status_failed">download non riuscito o file non valido</string>
+    <string name="offline_status_cancelled">annullato</string>
+    <string name="offline_status_pending">non ancora verificato</string>
+    <string name="offline_status_deferred">pacchetto di luoghi condiviso non scaricato</string>
+    <string name="offline_complete_download">Completa il download</string>
+    <string name="offline_check_download">Verifica e completa</string>
+    <string name="offline_region_legacy">Percorsi salvati. Controlla la mappa e i luoghi prima di disconnetterti.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

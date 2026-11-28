@@ -1397,4 +1397,21 @@
     <string name="trip_shortcut_unsupported">此主屏幕不支持固定快捷方式</string>
     <string name="trip_shortcut_themed">匹配主题图标</string>
     <string name="settings_places_source_note">无论选择哪一项，搜索或点按某个地点时，营业时间、评价和照片仍来自 Google。</string>
+    <string name="offline_part_routing">路线</string>
+    <string name="offline_part_search">地点搜索</string>
+    <string name="offline_part_places">地点图层</string>
+    <string name="offline_part_map">地图</string>
+    <string name="offline_part_glyphs">地图标签和符号</string>
+    <string name="offline_available">可离线使用：%1$s</string>
+    <string name="offline_missing">缺少：%1$s</string>
+    <string name="offline_status_catalog_failed">目录不可用</string>
+    <string name="offline_status_not_published">此地区尚未发布</string>
+    <string name="offline_status_failed">下载失败或文件无效</string>
+    <string name="offline_status_cancelled">已取消</string>
+    <string name="offline_status_pending">尚未检查</string>
+    <string name="offline_status_deferred">尚未下载共用地点数据包</string>
+    <string name="offline_complete_download">完成下载</string>
+    <string name="offline_check_download">检查并补全下载</string>
+    <string name="offline_region_legacy">路线已保存。离线使用前请检查地图和地点数据。</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

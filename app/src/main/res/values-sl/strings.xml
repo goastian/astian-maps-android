@@ -788,4 +788,21 @@
     <string name="settings_maps_links_on">Povezave Google Zemljevidov se odprejo v Veli.</string>
     <string name="settings_maps_links_open">Nastavitve privzetega odpiranja</string>
     <string name="place_clear_parking">Odstrani parkirno mesto</string>
+    <string name="offline_part_routing">Poti</string>
+    <string name="offline_part_search">Iskanje krajev</string>
+    <string name="offline_part_places">Sloj krajev</string>
+    <string name="offline_part_map">Zemljevid</string>
+    <string name="offline_part_glyphs">Oznake in simboli zemljevida</string>
+    <string name="offline_available">Na voljo brez povezave: %1$s</string>
+    <string name="offline_missing">Manjka: %1$s</string>
+    <string name="offline_status_catalog_failed">katalog ni na voljo</string>
+    <string name="offline_status_not_published">ni objavljeno za to območje</string>
+    <string name="offline_status_failed">prenos ni uspel ali datoteka ni veljavna</string>
+    <string name="offline_status_cancelled">preklicano</string>
+    <string name="offline_status_pending">še ni preverjeno</string>
+    <string name="offline_status_deferred">skupni paket krajev ni prenesen</string>
+    <string name="offline_complete_download">Dokončaj prenos</string>
+    <string name="offline_check_download">Preveri in dokončaj</string>
+    <string name="offline_region_legacy">Poti so shranjene. Pred prekinitvijo povezave preveri zemljevid in kraje.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

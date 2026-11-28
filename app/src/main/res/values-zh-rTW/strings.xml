@@ -1378,4 +1378,21 @@
     <string name="trip_shortcut_unsupported">這個主畫面不支援釘選捷徑</string>
     <string name="trip_shortcut_themed">配合主題圖示</string>
     <string name="settings_places_source_note">無論選哪一項，搜尋或點按地點時，仍會向 Google 取得營業時間、評論和相片。</string>
+    <string name="offline_part_routing">路線</string>
+    <string name="offline_part_search">地點搜尋</string>
+    <string name="offline_part_places">地點圖層</string>
+    <string name="offline_part_map">地圖</string>
+    <string name="offline_part_glyphs">地圖標籤和符號</string>
+    <string name="offline_available">可離線使用：%1$s</string>
+    <string name="offline_missing">缺少：%1$s</string>
+    <string name="offline_status_catalog_failed">目錄無法使用</string>
+    <string name="offline_status_not_published">此地區尚未發布</string>
+    <string name="offline_status_failed">下載失敗或檔案無效</string>
+    <string name="offline_status_cancelled">已取消</string>
+    <string name="offline_status_pending">尚未檢查</string>
+    <string name="offline_status_deferred">尚未下載共用地點資料套件</string>
+    <string name="offline_complete_download">完成下載</string>
+    <string name="offline_check_download">檢查並補齊下載</string>
+    <string name="offline_region_legacy">路線已儲存。離線使用前請檢查地圖和地點資料。</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

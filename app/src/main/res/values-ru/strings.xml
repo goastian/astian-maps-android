@@ -1366,4 +1366,21 @@
     <string name="trip_shortcut_unsupported">Этот главный экран не умеет закреплять ярлыки</string>
     <string name="trip_shortcut_themed">Как тематические значки</string>
     <string name="settings_places_source_note">При поиске или нажатии на место часы работы, отзывы и фото по-прежнему берутся из Google, что бы вы ни выбрали.</string>
+    <string name="offline_part_routing">Маршруты</string>
+    <string name="offline_part_search">Поиск мест</string>
+    <string name="offline_part_places">Слой мест</string>
+    <string name="offline_part_map">Карта</string>
+    <string name="offline_part_glyphs">Подписи и символы карты</string>
+    <string name="offline_available">Доступно офлайн: %1$s</string>
+    <string name="offline_missing">Недостающие компоненты: %1$s</string>
+    <string name="offline_status_catalog_failed">каталог недоступен</string>
+    <string name="offline_status_not_published">не опубликовано для этого региона</string>
+    <string name="offline_status_failed">ошибка загрузки или некорректный файл</string>
+    <string name="offline_status_cancelled">отменено</string>
+    <string name="offline_status_pending">ещё не проверено</string>
+    <string name="offline_status_deferred">общий пакет мест не загружен</string>
+    <string name="offline_complete_download">Завершить загрузку</string>
+    <string name="offline_check_download">Проверить и завершить</string>
+    <string name="offline_region_legacy">Маршруты сохранены. Перед отключением от сети проверьте карту и места.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

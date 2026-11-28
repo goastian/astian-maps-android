@@ -1327,4 +1327,21 @@
     <string name="trip_shortcut_unsupported">Dit startscherm kan geen snelkoppelingen vastzetten</string>
     <string name="trip_shortcut_themed">Zoals thematische iconen</string>
     <string name="settings_places_source_note">Zoeken of op een plaats tikken vraagt nog steeds openingstijden, recensies en foto\'s op bij Google, wat je ook kiest.</string>
+    <string name="offline_part_routing">Routes</string>
+    <string name="offline_part_search">Plaatsen zoeken</string>
+    <string name="offline_part_places">Plaatsenlaag</string>
+    <string name="offline_part_map">Kaart</string>
+    <string name="offline_part_glyphs">Kaartlabels en symbolen</string>
+    <string name="offline_available">Offline beschikbaar: %1$s</string>
+    <string name="offline_missing">Ontbreekt: %1$s</string>
+    <string name="offline_status_catalog_failed">catalogus niet beschikbaar</string>
+    <string name="offline_status_not_published">niet gepubliceerd voor deze regio</string>
+    <string name="offline_status_failed">download mislukt of bestand ongeldig</string>
+    <string name="offline_status_cancelled">geannuleerd</string>
+    <string name="offline_status_pending">nog niet gecontroleerd</string>
+    <string name="offline_status_deferred">gedeeld plaatsenpakket niet gedownload</string>
+    <string name="offline_complete_download">Download voltooien</string>
+    <string name="offline_check_download">Controleren en aanvullen</string>
+    <string name="offline_region_legacy">Routes opgeslagen. Controleer de kaart en de plaatsen voordat je offline gaat.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

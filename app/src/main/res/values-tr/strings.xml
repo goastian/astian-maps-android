@@ -109,4 +109,21 @@
     </plurals>
     <string name="bulk_select">Yerleri seçin</string>
     <string name="list_sound_name">Adını söyleyin</string>
+    <string name="offline_part_routing">Rotalar</string>
+    <string name="offline_part_search">Yer arama</string>
+    <string name="offline_part_places">Yer katmanı</string>
+    <string name="offline_part_map">Harita</string>
+    <string name="offline_part_glyphs">Harita etiketleri ve sembolleri</string>
+    <string name="offline_available">Çevrimdışı kullanılabilir: %1$s</string>
+    <string name="offline_missing">Eksik: %1$s</string>
+    <string name="offline_status_catalog_failed">kataloğa erişilemiyor</string>
+    <string name="offline_status_not_published">bu bölge için yayımlanmamış</string>
+    <string name="offline_status_failed">indirme başarısız veya dosya geçersiz</string>
+    <string name="offline_status_cancelled">iptal edildi</string>
+    <string name="offline_status_pending">henüz kontrol edilmedi</string>
+    <string name="offline_status_deferred">ortak yer paketi indirilmedi</string>
+    <string name="offline_complete_download">İndirmeyi tamamla</string>
+    <string name="offline_check_download">Kontrol et ve tamamla</string>
+    <string name="offline_region_legacy">Rotalar kaydedildi. Çevrimdışı olmadan önce haritayı ve yerleri kontrol et.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

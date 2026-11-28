@@ -1378,4 +1378,21 @@
     <string name="trip_shortcut_unsupported">このホーム画面はショートカットの固定に対応していません</string>
     <string name="trip_shortcut_themed">テーマアイコンに合わせる</string>
     <string name="settings_places_source_note">どれを選んでも、場所を検索したりタップしたりすると、営業時間・クチコミ・写真は Google から取得します。</string>
+    <string name="offline_part_routing">ルート</string>
+    <string name="offline_part_search">場所の検索</string>
+    <string name="offline_part_places">場所レイヤー</string>
+    <string name="offline_part_map">地図</string>
+    <string name="offline_part_glyphs">地図のラベルと記号</string>
+    <string name="offline_available">オフラインで利用可能：%1$s</string>
+    <string name="offline_missing">不足している項目：%1$s</string>
+    <string name="offline_status_catalog_failed">カタログを利用できません</string>
+    <string name="offline_status_not_published">この地域向けには公開されていません</string>
+    <string name="offline_status_failed">ダウンロードに失敗したか、ファイルが無効です</string>
+    <string name="offline_status_cancelled">キャンセルされました</string>
+    <string name="offline_status_pending">未確認</string>
+    <string name="offline_status_deferred">共通の場所データパッケージは未ダウンロードです</string>
+    <string name="offline_complete_download">ダウンロードを完了</string>
+    <string name="offline_check_download">確認して不足分をダウンロード</string>
+    <string name="offline_region_legacy">ルートを保存しました。オフラインで使う前に地図と場所データを確認してください。</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>

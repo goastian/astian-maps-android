@@ -1493,4 +1493,21 @@
     <string name="settings_zoom_to_turn_floor_far">Departe</string>
     <string name="settings_zoom_to_turn_floor_hint">Cât de mult se poate mări harta pentru a menține următoarea cotitură pe ecran. Fiecare pas acoperă o distanță de aproximativ patru ori mai mare; la cele mai îndepărtate, numele străzilor sunt înlocuite cu denumirea tronsonului următor.</string>
     <string name="route_save_default_from">%1$s la %2$s</string>
+    <string name="offline_part_routing">Rute</string>
+    <string name="offline_part_search">Căutare de locuri</string>
+    <string name="offline_part_places">Strat de locuri</string>
+    <string name="offline_part_map">Hartă</string>
+    <string name="offline_part_glyphs">Etichete și simboluri pe hartă</string>
+    <string name="offline_available">Disponibil offline: %1$s</string>
+    <string name="offline_missing">Lipsesc: %1$s</string>
+    <string name="offline_status_catalog_failed">catalog indisponibil</string>
+    <string name="offline_status_not_published">nepublicat pentru această regiune</string>
+    <string name="offline_status_failed">descărcare eșuată sau fișier nevalid</string>
+    <string name="offline_status_cancelled">anulat</string>
+    <string name="offline_status_pending">neverificat încă</string>
+    <string name="offline_status_deferred">pachetul comun de locuri nu a fost descărcat</string>
+    <string name="offline_complete_download">Finalizează descărcarea</string>
+    <string name="offline_check_download">Verifică și completează</string>
+    <string name="offline_region_legacy">Rute salvate. Verifică harta și locurile înainte de a te deconecta.</string>
+    <string name="offline_component_progress">%1$s · %2$d%%</string>
 </resources>
