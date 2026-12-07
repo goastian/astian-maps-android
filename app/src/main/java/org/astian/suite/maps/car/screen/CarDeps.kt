@@ -35,5 +35,6 @@ data class CarDeps(
     private var sharedRenderer: CarMapRenderer? = null
     fun mapRenderer(ctx: CarContext): CarMapRenderer =
         sharedRenderer ?: CarMapRenderer(ctx, locationProvider, navSession, routeEngine).also { sharedRenderer = it }
+    fun onCarConfigurationChanged() { sharedRenderer?.onCarConfigurationChanged() }
     fun stopMapRenderer() { sharedRenderer?.stop() }
 }

@@ -2,13 +2,13 @@ package org.astian.suite.maps.car
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
@@ -51,10 +51,8 @@ import kotlin.math.roundToInt
  * phone's "Keep north up" on, and after a pan. The route line is colored by live traffic during a
  * drive; Google's traffic raster shows with no route when the phone's Traffic layer is on.
  *
- * Astian Maps' own palette goes on the snapshotter's style ([applyTheme], the phone's applyMapTheme), dark at
- * night by the host's day/night signal; the old darkening color filter only covers a frame drawn
- * before the palette is applied. The phone's runtime layers (the plaza and parking fills, the
- * traffic raster) are written into the style JSON first ([CarStyle]).
+ * The snapshotter loads a style for the host's day/night mode. The phone's runtime layers
+ * (the plaza and parking fills, the traffic raster) are written into the style JSON ([CarStyle]).
  */
 class CarMapRenderer(
     private val carContext: CarContext,
@@ -64,6 +62,7 @@ class CarMapRenderer(
 ) : SurfaceCallback {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var collectJob: Job? = null
 
     private var surface: android.view.Surface? = null
@@ -71,9 +70,10 @@ class CarMapRenderer(
     private var height = 0
 
     private var snapshotter: MapSnapshotter? = null
+    private data class SnapshotStyle(val look: MapStyle, val night: Boolean, val uri: String)
+    private var snapshotStyle: SnapshotStyle? = null
     private var snapWidth = 0
     private var snapHeight = 0
-    private var lastSnapshot: MapSnapshot? = null
     private var rendering = false
     private var dirty = false
 
@@ -121,12 +121,7 @@ class CarMapRenderer(
     private val estimator = org.astian.suite.maps.ui.map.FollowEstimator()
     private var lastTickMs = 0L
     private var zoomTarget = 16.5 // the speed-tiered nav zoom eases toward this; it used to step
-    @Volatile private var themed = false // Astian Maps' palette applied to the snapshotter's style
-    // Which look the palette was applied FOR. The car flips day/night on its own (the head unit's
-    // light sensor or clock), and a palette applied once at style load stayed light through a
-    // drive into the evening (user 2026-09-22, stock Pixel 9); requestRender re-applies it when
-    // carContext.isDarkMode no longer matches.
-    @Volatile private var themedNight: Boolean? = null
+    private var themed = false
     // The Astian Maps puck (the same bitmap the phone draws, ui/map/navPuckBitmap), scaled to the screen
     // once per size; the car used to draw its own green chevron (user: "not our pretty puck").
     private var puckBitmap: android.graphics.Bitmap? = null
@@ -284,7 +279,8 @@ class CarMapRenderer(
     private val pinFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#ea4335") }
     private val pinRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 4f }
     private val pinDot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val bgPaint = Paint().apply { color = Color.parseColor("#0f1420") }
+    private val dayBackground = Color.parseColor("#F8F8F8")
+    private val nightBackground = Color.parseColor("#101411")
     // Traffic colors (match the phone route line): free-flow blue → amber → red.
     private val trafficPaints = mapOf(
         0 to strokePaint("#1f6feb", 20f), // free-flowing, the phone route's blue; wider and darker like Google's car line (user 2026-10-15)
@@ -313,41 +309,14 @@ class CarMapRenderer(
         color = Color.parseColor("#3c4043"); textAlign = Paint.Align.CENTER; textSize = 13f; isFakeBoldText = true
     }
 
-    // Night tint: darken + slight blue base so the map isn't a blinding white slab after dark.
-    private val nightFilter = ColorMatrixColorFilter(
-        ColorMatrix(floatArrayOf(
-            0.34f, 0f, 0f, 0f, 6f,
-            0f, 0.34f, 0f, 0f, 10f,
-            0f, 0f, 0.40f, 0f, 24f,
-            0f, 0f, 0f, 1f, 0f,
-        )),
-    )
-    private val nightBitmapPaint = Paint().apply { colorFilter = nightFilter }
-    private val dayBitmapPaint = Paint()
+    private val bitmapPaint = Paint()
 
     private fun strokePaint(hex: String, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor(hex); style = Paint.Style.STROKE; strokeWidth = w
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
 
-    // The HOST's day/night signal, not a wall-clock guess (a fixed 6/19 split is wrong across
-    // seasons and latitudes; the car host already computes this from location + time).
-    /** Whether the car map draws dark. The PHONE's theme choice decides when it is explicit
-     *  (Light, Dark, AMOLED; Auto follows the sun the phone already computes), and only the
-     *  "System" choice defers to the car's own day/night. A driver who set Astian Maps to dark got a
-     *  light car map because the head unit said day (user 2026-09-22); Google's app follows the
-     *  car, but Astian Maps has a theme setting and the car is one more screen it applies to. */
-    private fun isNight(): Boolean {
-        // A look Astian Maps does not paint is as dark as it comes.
-        val look = org.astian.suite.maps.ui.MapLook.style.value
-        if (!look.painted && !look.themed) return look.darkLook
-        return when (org.astian.suite.maps.ui.theme.AppTheme.mode.value) {
-            org.astian.suite.maps.ui.theme.ThemeMode.LIGHT -> false
-            org.astian.suite.maps.ui.theme.ThemeMode.DARK, org.astian.suite.maps.ui.theme.ThemeMode.AMOLED -> true
-            org.astian.suite.maps.ui.theme.ThemeMode.AUTO -> org.astian.suite.maps.ui.theme.AppTheme.night.value
-            else -> runCatching { carContext.isDarkMode }.getOrDefault(false)
-        }
-    }
+    fun onCarConfigurationChanged() { requestRender() }
 
     fun start() {
         collectJob?.cancel()
@@ -503,9 +472,7 @@ class CarMapRenderer(
         tickerJob = null
         // Session teardown: release the native snapshotter too (onSurfaceDestroyed may not fire on an
         // abnormal projection end). Safe here because stop() is session-scoped, not per-screen.
-        runCatching { snapshotter?.cancel() }
-        snapshotter = null
-        lastSnapshot = null
+        resetSnapshotter()
     }
 
     override fun onSurfaceAvailable(container: SurfaceContainer) {
@@ -518,10 +485,6 @@ class CarMapRenderer(
         lockFailed = false
         width = container.width
         height = container.height
-        // Clear any in-flight-render state: a surface swap (screen transition) cancels the previous
-        // snapshot before its callback fires, so `rendering` would otherwise stay stuck true forever
-        // and every future requestRender would no-op — the map freezes after a screen change.
-        rendering = false; dirty = false
         if (width <= 0 || height <= 0) return
         runCatching { MapLibre.getInstance(carContext); org.astian.suite.maps.offline.LocalBasemapTiles.installIntoMapLibre() }
         center = center ?: puck ?: runCatching { locationProvider.lastKnown() }.getOrNull()
@@ -532,33 +495,19 @@ class CarMapRenderer(
             zoom = WORLD_ZOOM; zoomTarget = WORLD_ZOOM
             showingWorld = true
         }
-        // Reuse the existing snapshotter when the surface size is unchanged. A screen transition
-        // (Main→Preview→ActiveNav) re-delivers onSurfaceAvailable at the SAME size; recreating the
-        // snapshotter each time span up a fresh `astian-car-map` virtual display and reloaded the whole
-        // style (the repeated CompositionEngine createDisplay churn = a visible map flash/reload).
-        val s = snapshotter
-        if (s != null && snapWidth == width && snapHeight == height) {
-            requestRender()
-            return
-        }
-        runCatching { s?.cancel() }
-        // Same style resolution as the phone map: MapFonts' Roboto-patched Liberty when its
-        // cache is ready (read + handed over as JSON - the snapshotter has no file:// branch
-        // of its own), else the plain URL. Without this the car screen kept Noto after the
-        // phone flipped to Roboto.
-        val look = org.astian.suite.maps.ui.MapLook.style.value
-        val effectiveStyle = org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(isNight()))
-        // The phone's runtime layers (the plaza and parking fills, the traffic raster) go into
-        // the JSON, since the snapshotter cannot add a layer once loaded. Until the patched style
-        // exists the plain URL loads, without them. The twins belong to the Astian Maps look: on another
-        // look nothing would color them, so only the traffic raster goes in.
+        requestRender()
+    }
+
+    private fun createSnapshotter(style: SnapshotStyle): MapSnapshotter? {
+        resetSnapshotter()
+        withSurfaceCanvas { it.drawColor(if (style.night) nightBackground else dayBackground) }
+        val look = style.look
         val patchedJson = if (look.bundled) {
-            org.astian.suite.maps.ui.map.BundledLook.json(carContext, look, isNight())
-        } else if (effectiveStyle.startsWith("file://")) {
-            runCatching { java.io.File(effectiveStyle.removePrefix("file://")).readText() }
+            org.astian.suite.maps.ui.map.BundledLook.json(carContext, look, style.night)
+        } else if (style.uri.startsWith("file://")) {
+            runCatching { java.io.File(style.uri.removePrefix("file://")).readText() }
                 .getOrNull()?.takeIf { it.isNotBlank() }?.let { CarStyle.inject(it, org.astian.suite.maps.ui.map.TRAFFIC_TILES, twins = look.painted) }
         } else null
-        loadedPlain = patchedJson == null
         // The layer ids of the style being loaded, for the palette's blanket passes: the patched
         // JSON when there is one, else the bundled Liberty asset (the same layer ids as the live
         // style; it is the phone's offline fallback for the same reason).
@@ -568,37 +517,31 @@ class CarMapRenderer(
             (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
         }.getOrDefault(emptyList())
         val opts = MapSnapshotter.Options(width, height)
-            .let { if (patchedJson != null) it.withStyleJson(patchedJson) else it.withStyle(look.uriFor(isNight())) }
+            .let { if (patchedJson != null) it.withStyleJson(patchedJson) else it.withStyle(look.uriFor(style.night)) }
             .withPixelRatio(1.0f)
             .withLogo(false)
         themed = false
         trafficShown = null; fuelOnlyShown = null
-        snapshotter = runCatching { QuietSnapshotter(carContext, opts) }.getOrNull()?.also { s2 ->
-            // Astian Maps' own palette on the car map (the same applyMapTheme the phone runs): until
-            // 2026-09-21 the car drew stock Liberty under a darkening color filter, which read as
-            // "a weird theme that is not ours" (user). This observer is a backstop: for a JSON style
-            // it never fires (the style parses before setObserver runs), so the palette actually
-            // goes on from the first snapshot callback in requestRender.
-            s2.setObserver(object : MapSnapshotter.Observer {
-                override fun onDidFinishLoadingStyle() {
-                    applyTheme(s2)
-                    requestRender()
-                }
-                override fun onStyleImageMissing(id: String) {}
-            })
-        }
+        snapshotStyle = style
         snapWidth = width; snapHeight = height
-        requestRender()
+        return runCatching { QuietSnapshotter(carContext, opts) }
+            .onFailure { android.util.Log.w("AstianCar", "Could not load car map style", it) }
+            .getOrNull().also { snapshotter = it }
     }
 
     override fun onSurfaceDestroyed(container: SurfaceContainer) {
         runCatching { surface?.release() }
         surface = null
-        runCatching { snapshotter?.cancel() }
+        resetSnapshotter()
+    }
+
+    private fun resetSnapshotter() {
+        val previous = snapshotter
         snapshotter = null
-        snapWidth = 0; snapHeight = 0
-        lastSnapshot = null
-        rendering = false; dirty = false // the canceled snapshot's callback won't fire — unstick the flag
+        snapshotStyle = null
+        rendering = false
+        dirty = false
+        runCatching { previous?.cancel() }
     }
 
     override fun onVisibleAreaChanged(visibleArea: Rect) { visible = Rect(visibleArea); requestRender() }
@@ -713,37 +656,27 @@ class CarMapRenderer(
 
     private var styleLayerIds: List<String> = emptyList()
 
-    /** Astian Maps' palette on the snapshotter's style, for the car's current day/night. Logged under
-     *  `AstianCar`, with the failure when it throws: a drive on a stock Pixel 9 (2026-09-22) showed
-     *  a light map that did not look like Astian Maps' light palette at all, and a swallowed exception
-     *  here is the one explanation the log could not rule out. */
-    private fun applyTheme(s: MapSnapshotter) {
-        val night = isNight()
-        val t0 = android.os.SystemClock.elapsedRealtime()
+    private fun applyTheme(s: MapSnapshotter, style: SnapshotStyle) {
         val host = org.astian.suite.maps.ui.map.SnapshotterHost(s, styleLayerIds)
-        val ok = runCatching {
-            // The Astian Maps look takes the palette; another OpenFreeMap look keeps its own, as on the phone.
-            if (org.astian.suite.maps.ui.MapLook.style.value.painted) org.astian.suite.maps.ui.map.applyMapTheme(
-                host,
-                dark = night,
-                amoled = night && org.astian.suite.maps.ui.theme.AppTheme.mode.value == org.astian.suite.maps.ui.theme.ThemeMode.AMOLED,
-            ) else org.astian.suite.maps.ui.map.applyLookTheme(host, dark = night)
+        runCatching {
+            if (style.look.painted) org.astian.suite.maps.ui.map.applyMapTheme(host, dark = style.night)
+            else org.astian.suite.maps.ui.map.applyLookTheme(host, dark = style.night)
+        }.onFailure {
+            android.util.Log.w("AstianCar", "Could not apply car map palette (dark=${style.night})", it)
         }
-        ok.onFailure { android.util.Log.w("AstianCar", "theme failed (dark=$night, ${styleLayerIds.size} ids): $it") }
-        ok.onSuccess { android.util.Log.i("AstianCar", "theme applied dark=$night layers=${host.layers.size} in ${android.os.SystemClock.elapsedRealtime() - t0} ms") }
         themed = true
-        themedNight = night
     }
 
     private fun requestRender() {
-        val snap = snapshotter
-        val here = center
-        if (snap == null || here == null) return
+        val here = center ?: return
+        if (surface?.isValid != true || width <= 0 || height <= 0) return
+        val night = carContext.isDarkMode
+        val look = CarStyle.forMode(org.astian.suite.maps.ui.MapLook.style.value, night)
+        val style = SnapshotStyle(look, night, org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(night)))
+        val snap = snapshotter?.takeIf { snapshotStyle == style && snapWidth == width && snapHeight == height }
+            ?: createSnapshotter(style) ?: return
         if (rendering) { dirty = true; return }
-        if (reloadIfPatched()) return // the rebuilt snapshotter renders on its own
         rendering = true
-        // The car flipped day/night since the palette went on: re-theme before this frame.
-        if (themed && themedNight != isNight()) applyTheme(snap)
 
         val nav = navigating()
         if (nav && overview) navSession.state.value.route?.let { r -> frameRoute(remainingRoute(r)); zoomTarget = zoom }
@@ -790,6 +723,7 @@ class CarMapRenderer(
             snap.setSize(width, height)
             snap.setCameraPosition(cam)
             snap.start({ result ->
+                if (snapshotter !== snap) return@start
                 rendering = false
                 // Frame cost per snapshot, for a tile or raster that slows the map: `setprop
                 // log.tag.AstianCar DEBUG` on the phone turns it on.
@@ -799,47 +733,32 @@ class CarMapRenderer(
                         "snapshot ${android.os.SystemClock.elapsedRealtime() - startedMs} ms zoom=${"%.1f".format(java.util.Locale.US, zoom)} tilt=${tilt.toInt()} yaw=${turnYaw.toInt()} traffic=${trafficShown == true} speed=${(speedMps * 3.6).toInt()}",
                     )
                 }
-                // THE STYLE OBSERVER NEVER FIRED IN PRACTICE (Gearslip preview, 2026-09-22: no
-                // theme line in the log, the map drawn as stock Liberty under the old darkening
-                // filter): a style handed over as JSON finishes parsing before setObserver runs.
-                // A returned snapshot proves the style is loaded, so the palette goes on here on
-                // the first one, and that frame is thrown away for a themed one.
-                if (!themed) {
-                    applyTheme(snap)
-                    requestRender()
-                    return@start
+                // The first snapshot confirms that the style is ready for palette and layer updates.
+                val firstFrame = !themed
+                if (firstFrame) {
+                    applyTheme(snap, style)
+                } else {
+                    draw(result, bearingUsed, clip, style.night)
                 }
-                lastSnapshot = result
-                draw(result, bearingUsed, clip)
-                if (dirty) { dirty = false; requestRender() }
-            }, { rendering = false })
-        }.onFailure { rendering = false }
+                if (firstFrame || dirty) {
+                    dirty = false
+                    // MapLibre clears its pending callback after returning from this one.
+                    mainHandler.post { if (snapshotter === snap) requestRender() }
+                }
+            }, { error ->
+                if (snapshotter === snap) {
+                    rendering = false
+                    android.util.Log.w("AstianCar", "Car map snapshot failed: $error")
+                }
+            })
+        }.onFailure {
+            rendering = false
+            android.util.Log.w("AstianCar", "Could not start car map snapshot", it)
+        }
     }
 
     private var trafficShown: Boolean? = null
     private var fuelOnlyShown: Boolean? = null
-    // The style loaded from the plain URL, without the car layers, because the patched file did
-    // not exist yet (a first launch, or the font host down). Once it exists the style is built
-    // again, so the Traffic switch and the fills do not stay dead until the next connection.
-    private var loadedPlain = false
-
-    private fun patchedStyleReady(): Boolean = org.astian.suite.maps.ui.map.MapFonts.effective(org.astian.suite.maps.ui.MapLook.style.value.uri).startsWith("file://")
-
-    // Once per session: a patched file that is listed but cannot be read would otherwise rebuild
-    // the snapshotter from inside its own surface callback without end.
-    private var reloadedForPatched = false
-
-    /** Rebuilds the snapshotter on the patched style when it has appeared since the plain one loaded. */
-    private fun reloadIfPatched(): Boolean {
-        if (!loadedPlain || reloadedForPatched || !patchedStyleReady() || surface == null) return false
-        reloadedForPatched = true
-        runCatching { snapshotter?.cancel() }
-        snapshotter = null
-        snapWidth = 0; snapHeight = 0
-        rendering = false; dirty = false
-        surface?.let { onSurfaceAvailable(SurfaceContainer(it, width, height, carContext.resources.displayMetrics.densityDpi)) }
-        return true
-    }
 
     /** The style's switchable layers, set when their state changes: Google's traffic raster with
      *  no route when the phone's Traffic layer is on (and Google is allowed), as the phone shows
@@ -867,25 +786,29 @@ class CarMapRenderer(
     // The ground the snapshot being drawn can show ([FrontClip]); set by [draw] for [project].
     private var frontClip: FrontClip? = null
 
-    /** Draws [snap], rendered with the camera bearing [camUsed], and the overlays on it. [clip]
-     *  is the ground that camera can show. */
-    private fun draw(snap: MapSnapshot, camUsed: Double, clip: FrontClip) {
-        frontClip = clip
+    private inline fun withSurfaceCanvas(draw: (Canvas) -> Unit) {
         val s = surface ?: return
         if (!s.isValid || width <= 0 || height <= 0) return
-        val bmp = runCatching { snap.bitmap }.getOrNull()
         val canvas: Canvas = try { s.lockCanvas(null) } catch (t: Throwable) {
             if (!lockFailed) { lockFailed = true; android.util.Log.w("AstianCar", "car surface would not lock: ${t.javaClass.simpleName}") }
             return
         }
         try {
+            draw(canvas)
+        } finally {
+            runCatching { s.unlockCanvasAndPost(canvas) }
+        }
+    }
+
+    /** Draws the map and its overlays using the camera and theme that produced [snap]. */
+    private fun draw(snap: MapSnapshot, camUsed: Double, clip: FrontClip, night: Boolean) {
+        frontClip = clip
+        val bmp = runCatching { snap.bitmap }.getOrNull()
+        withSurfaceCanvas { canvas ->
             if (bmp != null) {
-                // The darkening filter was the night look before the palette could be applied; a
-                // themed style is drawn as is.
-                val paint = if (isNight() && !themed) nightBitmapPaint else dayBitmapPaint
-                canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), Rect(0, 0, width, height), paint)
+                canvas.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), Rect(0, 0, width, height), bitmapPaint)
             } else {
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+                canvas.drawColor(if (night) nightBackground else dayBackground)
             }
             val sx = if (bmp != null) width.toFloat() / bmp.width else 1f
             val sy = if (bmp != null) height.toFloat() / bmp.height else 1f
@@ -907,9 +830,7 @@ class CarMapRenderer(
             // The speed badge on the drive screen and in drive mode, unless Settings > Navigation
             // "Show speed and speed limit" is off (issue #625).
             if ((navigating() || driveScreen) && org.astian.suite.maps.ui.SpeedDisplay.on.value) runCatching { drawSpeed(canvas) }
-            runCatching { drawAttribution(canvas) }
-        } finally {
-            runCatching { s.unlockCanvasAndPost(canvas) }
+            runCatching { drawAttribution(canvas, night) }
         }
     }
 
@@ -1018,8 +939,10 @@ class CarMapRenderer(
      *  (user 2026-09-21, "the watermark is wrong and says way more than just OpenStreetMap"). The
      *  phone map shows the same single line. Drawn inside [safeArea]: the host's stable area first,
      *  the visible area only when no usable stable area was reported. */
-    private fun drawAttribution(canvas: Canvas) {
+    private fun drawAttribution(canvas: Canvas, night: Boolean) {
         val vis = safeArea()
+        attributionPaint.color = if (night) Color.WHITE else Color.BLACK
+        attributionPaint.setShadowLayer(2f, 0f, 0f, if (night) Color.BLACK else Color.WHITE)
         attributionPaint.textSize = (minOf(width, height) / 45f).coerceIn(9f, 14f)
         canvas.drawText(ATTRIBUTION, vis.left + 8f, vis.bottom - 8f, attributionPaint)
     }
@@ -1051,7 +974,7 @@ class CarMapRenderer(
         } else heading - camUsed
         canvas.save()
         canvas.rotate(turn.toFloat(), pt.x, pt.y)
-        canvas.drawBitmap(bmp, pt.x - px / 2f, pt.y - px / 2f, dayBitmapPaint)
+        canvas.drawBitmap(bmp, pt.x - px / 2f, pt.y - px / 2f, bitmapPaint)
         canvas.restore()
     }
 

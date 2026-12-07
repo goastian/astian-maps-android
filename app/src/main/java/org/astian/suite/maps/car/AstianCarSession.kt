@@ -1,6 +1,7 @@
 package org.astian.suite.maps.car
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -146,6 +147,10 @@ class AstianCarSession(private val deps: CarDeps) : Session(), DefaultLifecycleO
             return ActiveNavCarScreen(carContext, deps)
         }
         return home
+    }
+
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        deps.onCarConfigurationChanged()
     }
 
     private fun showDriveScreen() {

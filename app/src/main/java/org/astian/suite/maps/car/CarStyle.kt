@@ -1,5 +1,6 @@
 package org.astian.suite.maps.car
 
+import org.astian.suite.maps.core.data.tiles.MapStyle
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,6 +18,9 @@ internal object CarStyle {
     const val TRAFFIC_LAYER = "astian-traffic"
     const val TRAFFIC_OPACITY = 0.6
     const val LIGHT_INTENSITY = 0.25
+
+    fun forMode(preferred: MapStyle, dark: Boolean): MapStyle =
+        if (preferred.themed || preferred.painted || preferred.darkLook == dark) preferred else MapStyle.ASTIAN
 
     private val POLYGON = JSONArray(listOf("match", JSONArray(listOf("geometry-type")), JSONArray(listOf("Polygon", "MultiPolygon")), true, false))
     private val LINE = JSONArray(listOf("match", JSONArray(listOf("geometry-type")), JSONArray(listOf("LineString", "MultiLineString")), true, false))

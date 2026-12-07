@@ -1,10 +1,29 @@
 package org.astian.suite.maps.car
 
+import org.astian.suite.maps.core.data.tiles.MapStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarStyleTest {
+    @Test fun `the bundled style switches its file when the car changes mode and switches back`() {
+        val modes = listOf(false, true, false)
+        val styles = modes.map { dark -> CarStyle.forMode(MapStyle.ASTIAN, dark).uriFor(dark) }
+        assertEquals(
+            listOf("asset://styles/astian-light.json", "asset://styles/astian-dark.json", "asset://styles/astian-light.json"),
+            styles,
+        )
+    }
+
+    @Test fun `fixed styles fall back to a compatible map only in the opposite mode`() {
+        for (style in listOf(MapStyle.BRIGHT, MapStyle.POSITRON, MapStyle.FIORD, MapStyle.DARK)) {
+            assertEquals(style, CarStyle.forMode(style, style.darkLook))
+            assertEquals(MapStyle.ASTIAN, CarStyle.forMode(style, !style.darkLook))
+        }
+        assertEquals(MapStyle.LIBERTY, CarStyle.forMode(MapStyle.LIBERTY, false))
+        assertEquals(MapStyle.LIBERTY, CarStyle.forMode(MapStyle.LIBERTY, true))
+    }
+
     private val style = """
         {"version":8,"sources":{"openmaptiles":{"type":"vector","tiles":["https://x/{z}/{x}/{y}.pbf"]}},
          "layers":[
