@@ -2111,6 +2111,30 @@ unit without Android Auto. `DrivingMode.on` (`ui/DrivingMode.kt`) is memory only
   the layers button hidden, the setting is the way in.
 - Android Auto is untouched: the car's own drive screen (10.1) is the same idea on the car.
 
+#### Map detail and coverage while driving
+
+- A followed car route and free drive share `DriveMapDetail`. At 4.5 m/s the map reduces
+  secondary POIs, house numbers, minor labels and one-way arrows. At or below 1 m/s, when speed is
+  unavailable, or when the user explores away from follow, normal detail returns. The route,
+  position, junction controls and main street labels remain available.
+- A small map status follows MapLibre's style and basemap tile results. When streaming cannot
+  work, the installed PMTiles sources for the active area are checked for roads in the z12 tile
+  under the followed position or view. A confirmed regional source is shown as downloaded. The
+  world archive and areas outside the downloaded road network show missing road detail.
+  The GPS status uses the location fix and has its own label.
+- The maneuver and lane strip lead the driving display. Lane recommendations expose the numbered
+  lanes to the screen reader in their physical order. Report has its own labeled control, beside
+  the menu for alternate routes, route overview and search.
+- In portrait, transient bottom panels are limited to the space beneath the follow arrow.
+  The camera measures the closed ETA bar when the steps well is dragged open, and retains its
+  dimensions when other bottom overlays occupy the slot. The steps panel starts on the current
+  maneuver. Landscape panels use the side column. Live guidance below 500 dp in landscape
+  omits the supplementary "Then" tab to leave room for the alert and ETA. The map and GPS
+  statuses sit beside the column so they leave the ETA handle clear.
+  Heading-up car navigation frames approaching maneuvers within 240 m with the existing zoom,
+  padding and bearing eases. Portrait reserves another 28 dp below the banner for the notice.
+  The optional next-turn setting extends the framing to distant maneuvers.
+
 #### Compatibility rendering
 
 Two launches in a row that die before the map's first render set `texture_render` (a TextureView
@@ -2164,7 +2188,6 @@ Frame rates are a Pixel 4a on a demo drive, per second from Start.
 - `placesNavHold` hides the places icon layers for `NAV_PLACES_HOLD_MS` (7 s) from the start of
   a driving trip, so their sources request no tiles: seconds 4 to 6 ran 16/7/23 fps shown and
   29/45/50 hidden. A style reload mid-hold rebuilds through `applyOpenPlacesHidden`.
-- Drive navigation hides `road_one_way_arrow` and `road_one_way_arrow_opposite`.
 - The voice speaks at `PiperSynth.SPEAK_PRIORITY` (nice 8, foreground group). At the default
   priority it held the map at 2 to 30 fps; `BACKGROUND` puts a prompt ten seconds out. An
   imminent-turn prompt and the opener (`interrupt = true`) keep the default. No prompt is
@@ -2737,8 +2760,9 @@ page; own reports continue. Walking, cycling and transit do not activate externa
   both sources. The driving status card exposes the road-alert switch and a compact nearest
   real incident when no ahead warning is active, including while stopped. This preview shows
   straight-line distance and opens the incident details; it does not trigger speech. Cached
-  results are labeled as reconnecting after failure. Ahead warnings separate type, road and
-  distance on a tonal surface with a colored edge. External incidents have
+  results are labeled as reconnecting after failure. Guided navigation shows the incident type and
+  distance in a compact alert under the maneuver. Tapping it opens the road name and eligible
+  voting actions in the details panel. Free drive shows the full heads-up card. External incidents have
   no own-dataset vote buttons; they use a heads-up card when the vehicle approaches them.
 - A report button opens the existing consent note and type picker. The report uses the fix
   and a moving course, or the most recent course held within 3 minutes. The picker waits for

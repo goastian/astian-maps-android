@@ -7,6 +7,11 @@ internal enum class BottomOverlay(val slide: Boolean = true) {
     NONE(false), ARRIVAL, NAV_STOPS, STEPS(false), NAV_STOP_OFFER, NAV_CONTROLS,
     TRIP_EDITOR, DIRECTIONS, CLASSIC_DIRECTIONS, PLACE, SHAPES(false), RESULTS;
 
+    fun keepsDriveMapClear(navigating: Boolean): Boolean = navigating && when (this) {
+        NAV_STOPS, NAV_STOP_OFFER, PLACE, RESULTS -> true
+        else -> false
+    }
+
     companion object {
         // The ETA bar and steps list share their own continuous height animation.
         fun animateChange(from: BottomOverlay, to: BottomOverlay): Boolean =

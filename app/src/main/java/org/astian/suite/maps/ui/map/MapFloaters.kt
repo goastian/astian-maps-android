@@ -51,7 +51,14 @@ import org.astian.suite.maps.ui.nav.DrivingChrome
 /** Small things that float over the map and decide for themselves when to show. One call from
  *  MapScreen, which has no room for more (see the size notes there). */
 @Composable
-internal fun BoxScope.MapFloaters(state: MapUiState, vm: MapViewModel, sheet: SheetEdge) {
+internal fun BoxScope.MapFloaters(
+    state: MapUiState,
+    vm: MapViewModel,
+    sheet: SheetEdge,
+    panelMaxHeight: androidx.compose.ui.unit.Dp,
+    navBannerBottomPx: Int,
+    mapStatus: Int?,
+) {
     // Driving mode's bar and buttons (issue #727); it draws only while the gates let it.
     DrivingChrome(state, vm)
     NavRouteControls(state, vm)
@@ -59,7 +66,7 @@ internal fun BoxScope.MapFloaters(state: MapUiState, vm: MapViewModel, sheet: Sh
     // Only beside its sheet: with the search page up the place stays selected and the sheet is gone.
     if (sheet.shown.value) StreetViewThumb(state, vm, sheet.top)
     BrowseBottomBar(state, vm)
-    CommunityHost(state, vm)
+    CommunityHost(state, vm, panelMaxHeight, navBannerBottomPx, mapStatus)
     if (!state.navigating && !org.astian.suite.maps.ui.DrivingMode.on.value &&
         state.selected == null && !state.directionsOpen && state.results.isEmpty() &&
         state.transitNav == null && !state.replaying && !org.astian.suite.maps.ui.PipMode.active.value) {

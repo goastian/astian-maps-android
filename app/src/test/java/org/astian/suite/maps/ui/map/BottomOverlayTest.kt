@@ -50,6 +50,14 @@ class BottomOverlayTest {
         assertTrue(BottomOverlay.animateChange(BottomOverlay.NAV_CONTROLS, BottomOverlay.NONE))
     }
 
+    @Test fun `transient navigation panels stay in the space below the route`() {
+        for (overlay in listOf(BottomOverlay.NAV_STOPS, BottomOverlay.NAV_STOP_OFFER, BottomOverlay.PLACE, BottomOverlay.RESULTS)) {
+            assertTrue(overlay.keepsDriveMapClear(navigating = true))
+            assertFalse(overlay.keepsDriveMapClear(navigating = false))
+        }
+        assertFalse(BottomOverlay.NAV_CONTROLS.keepsDriveMapClear(navigating = true))
+    }
+
     @Test fun `a place opened while drawing takes the slot and the drawing keeps its typed name`() {
         val drawing = MapUiState(drawing = DrawState(name = "Fence line"))
         assertEquals(BottomOverlay.SHAPES, overlay(drawing))

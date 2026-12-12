@@ -176,7 +176,7 @@ class BasemapTileStore @Inject constructor(
         )
     }
 
-    private fun probeKey(f: File, x: Int, y: Int) = "${f.name}|$x|$y"
+    private fun probeKey(f: File, x: Int, y: Int) = "${f.name}|${f.lastModified()}|${f.length()}|$x|$y"
 
     /** True with roads, false definitely without, null when the file could not answer. */
     /** Every z12 tile around (x, y) holds roads in [f], "cannot tell" counted as yes so an
@@ -187,6 +187,13 @@ class BasemapTileStore @Inject constructor(
             if (coverage(f, x + dx, y + dy) == false) return false
         }
         return true
+    }
+
+    /** Road detail in the tile under the camera or the followed position. */
+    internal fun roadDetailAt(file: File, point: LatLng): Boolean? {
+        if (file.name == "$WORLD_ID.pmtiles") return false
+        val (x, y) = PmtilesReader.tileOf(point.lat, point.lng, COVERAGE_PROBE_Z)
+        return coverage(file, x, y)
     }
 
     /** Roads of [f] reach the center tile, one of the eight around it, or a viewport corner. */

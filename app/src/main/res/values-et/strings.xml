@@ -103,4 +103,10 @@
     <string name="offline_region_legacy">Marsruudid on salvestatud. Kontrolli kaarti ja kohti enne võrguühenduse katkestamist.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
     <string name="community_reports_stale">Kogukonna teated võivad olla aegunud</string>
+    <string name="drive_map_loading">Kaardi laadimine…</string>
+    <string name="drive_map_downloaded">Allalaaditud kaart</string>
+    <string name="drive_map_no_detail">Teede üksikasjad puuduvad</string>
+    <string name="drive_map_unavailable">Kaart pole saadaval</string>
+    <string name="community_alert_details">Ava teate üksikasjad</string>
+    <string name="nav_recommended_lanes">Soovitatavad sõidurajad: %1$s</string>
 </resources>

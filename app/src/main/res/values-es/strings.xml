@@ -1498,4 +1498,11 @@
     <string name="offline_check_download">Comprobar y completar</string>
     <string name="offline_region_legacy">Rutas guardadas. Comprueba el mapa y los lugares antes de desconectarte.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="drive_map_loading">Cargando mapa…</string>
+    <string name="drive_map_downloaded">Mapa descargado</string>
+    <string name="drive_map_no_detail">Sin detalle vial en esta zona</string>
+    <string name="drive_map_unavailable">Mapa no disponible</string>
+    <string name="community_alert_details">Abrir detalles del aviso</string>
+    <string name="nav_recommended_lanes">Carriles recomendados: %1$s</string>
+    <string name="nav_voice_button">Indicaciones de voz: activadas, solo alertas o desactivadas</string>
 </resources>

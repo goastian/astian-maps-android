@@ -435,6 +435,7 @@ data class MapUiState(
     // map swaps its tile source to it, so a downloaded region draws with no signal.
     val basemapArchive: String? = null,
     val basemapDriveArchives: List<String> = emptyList(),
+    val offlineMapDetail: OfflineMapDetail? = null,
     // Installed region data with a newer bake published: region id -> which pieces ("routing",
     // "places", "map"). The place pack's own rev check stays as it was (poiPackRegions).
     val regionUpdates: Map<String, List<String>> = emptyMap(),
@@ -9359,6 +9360,19 @@ class MapViewModel @Inject constructor(
             navSession.state.map { state -> state.route?.polyline?.takeIf { state.navigating && !state.arrived } }
                 .distinctUntilChanged().collect { refreshBasemapArchive() }
         }
+        viewModelScope.launch {
+            _state.map { state ->
+                state.myLocation?.takeIf {
+                    (state.offline || state.offlineMapDetail != null) && !state.navCameraDetached &&
+                        (state.navigating || org.astian.suite.maps.ui.DrivingMode.on.value)
+                }?.let { point ->
+                    org.astian.suite.maps.offline.PmtilesReader.tileOf(point.lat, point.lng,
+                        org.astian.suite.maps.offline.BasemapTileStore.COVERAGE_PROBE_Z)
+                }
+            }.distinctUntilChanged().collect { tile ->
+                if (tile != null) refreshBasemapArchive(_state.value.myLocation)
+            }
+        }
     }
 
     private suspend fun pickBasemapArchive(center: LatLng?) {
@@ -9397,6 +9411,18 @@ class MapViewModel @Inject constructor(
         val usable = file?.takeUnless { shallow && !cantStream }
         if (shallow) android.util.Log.i("AstianBasemap", "installed basemap is shallow (max zoom < ${org.astian.suite.maps.offline.BasemapTileStore.FULL_MAP_ZOOM}); using it only offline")
         val uri = usable?.let { "pmtiles://file://${it.absolutePath}" }
+        val mountedFiles = if (driveArchives.isNotEmpty()) driveFiles else listOfNotNull(usable)
+        val focus = _state.value.let { state ->
+            state.myLocation?.takeIf { state.navigating && !state.navCameraDetached } ?: center
+        }
+        val roadDetail = if (cantStream && focus != null) {
+            val probes = mountedFiles.map { basemapStore.roadDetailAt(it, focus) }
+            when {
+                true in probes -> OfflineMapDetail.DOWNLOADED
+                null in probes -> OfflineMapDetail.UNAVAILABLE
+                else -> OfflineMapDetail.NO_DETAIL
+            }
+        } else null
         if (uri != _state.value.basemapArchive || driveArchives != _state.value.basemapDriveArchives) {
             // Swapping the source re-points every basemap layer, which re-tiles and re-lays out the
             // whole map: a visible freeze. At the edge of a downloaded region the honest answer
@@ -9413,7 +9439,7 @@ class MapViewModel @Inject constructor(
             android.util.Log.i("AstianBasemap", why)
             diag.record("basemap", why) // so a Diagnostics export says why a map went gray
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            _state.update { it.copy(basemapArchive = uri, basemapDriveArchives = driveArchives) }
+            _state.update { it.copy(basemapArchive = uri, basemapDriveArchives = driveArchives, offlineMapDetail = roadDetail) }
             // An archive without the glyph pack (an interrupted first download) heals itself the
             // next time there is a connection: labels need the pack, and without it the tiles
             // with labels never complete offline.
@@ -9429,6 +9455,9 @@ class MapViewModel @Inject constructor(
                     viewModelScope.launch(Dispatchers.IO) { org.astian.suite.maps.offline.GlyphPackStore.ensureInstalled(appContext, http, refresh = true) }
                 }
             }
+        } else if (roadDetail != _state.value.offlineMapDetail) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _state.update { it.copy(offlineMapDetail = roadDetail) }
         }
     }
 

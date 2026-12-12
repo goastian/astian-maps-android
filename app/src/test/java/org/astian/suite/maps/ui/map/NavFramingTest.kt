@@ -110,6 +110,21 @@ class NavFramingTest {
         assertEquals(16.0, NavFraming.zoom(16.0, 0.0), 1e-9)
     }
 
+    @Test fun `the car camera frames the approach with the extended look-ahead off`() {
+        assertEquals(240.0, NavFraming.turnLookAhead(fullLookAhead = false, carRoute = true), 0.0)
+        assertEquals(0.0, NavFraming.turnLookAhead(fullLookAhead = false, carRoute = false), 0.0)
+        assertEquals(Double.POSITIVE_INFINITY, NavFraming.turnLookAhead(fullLookAhead = true, carRoute = true), 0.0)
+    }
+
+    @Test fun `transient bottom panels leave the follow arrow clear at both display sizes`() {
+        for (density in listOf(d0, dLarge)) {
+            val room = NavFraming.bottomPanelRoom(h, density)
+            val arrowY = h * (1 + NavFraming.DEFAULT_PAD) / 2
+            val top = h - room
+            assertEquals(arrowY + NavFraming.ARROW_BELOW_PX + NavFraming.MARGIN_DP * density, top, 1e-9)
+        }
+    }
+
     @Test fun `the framer adopts at once, then waits for the chrome to settle`() {
         val f = NavFramer()
         f.update(0, 2340, 3.4125f, 2.625f, 0f, 0f, 0f)

@@ -22,7 +22,6 @@ internal fun NavToolsButton(
     onOverview: () -> Unit,
     onSearch: () -> Unit,
     onRoutes: (() -> Unit)?,
-    onReport: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -36,9 +35,6 @@ internal fun NavToolsButton(
             item(stringResource(if (inOverview) R.string.mapscreen_recenter else R.string.nav_overview),
                 if (inOverview) Sym.ZoomInMap else Sym.ZoomOutMap) { open = false; onOverview() }
             item(stringResource(R.string.place_search_along_route), Sym.Search) { open = false; onSearch() }
-            if (onReport != null) item(stringResource(R.string.community_report), Sym.NotificationsActive) {
-                open = false; onReport()
-            }
         }
     }
 }

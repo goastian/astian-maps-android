@@ -651,6 +651,7 @@ fun MapScreen(
     // 132dp guess. The bar grows with the system font size, and at a larger font scale the fixed offset
     // left the speedo half-covered by the bar (GitHub issue #2). Falls back to the old constant until
     // the first layout pass measures it.
+    val driveMapRender = remember { mutableStateOf(DriveMapRender.LOADING) }
     var navBarHeightPx by remember { mutableStateOf(0) }
     var navBarTopPx by remember { mutableStateOf(0f) } // the bar's top edge in window px; passed street bubbles fade out above it
     // The step sheet is the nav bar with its list well open: a committing drag hands over the
@@ -658,14 +659,13 @@ fun MapScreen(
     // shrinks the well to nothing before the bar takes over again.
     var stepsEnterFromPx by remember { mutableStateOf(0f) }
     var stepsCloseTick by remember { mutableStateOf(0) }
-    // The list may grow until the sheet's top sits just under the turn banner: the screen
-    // minus the banner's measured bottom, the bar's margins and the header row (~110dp).
-    val stepsListMax = with(LocalDensity.current) {
-        val bannerBottom = if (navBannerBottomPx > 0) navBannerBottomPx.toDp() else 140.dp
-        // A landscape phone has no 200 dp to give: there the floor let the list run up over the banner.
-        val cfg = LocalConfiguration.current
-        (cfg.screenHeightDp.dp - bannerBottom - 150.dp).coerceAtLeast(if (cfg.screenWidthDp > cfg.screenHeightDp) 64.dp else 200.dp)
+    val panelMaxHeight = with(LocalDensity.current) {
+        if (landscapeChrome) (windowHeightPx - navBannerBottomPx).coerceAtLeast(0).toDp()
+        else NavFraming.bottomPanelRoom(windowHeightPx.toDouble(), density.toDouble()).toFloat().toDp()
     }
+    val stepsListMax = if (landscapeChrome) (panelMaxHeight - 110.dp).coerceAtLeast(0.dp) else
+        (panelMaxHeight - with(LocalDensity.current) { navBarHeightPx.takeIf { it > 0 }?.toDp() ?: 100.dp } - 40.dp)
+            .coerceAtLeast(0.dp)
     val navBarClearance = with(LocalDensity.current) {
         // bar height + its 16dp bottom padding + a 16dp gap — reproduces the old 132dp at default font scale
         if (navBarHeightPx > 0) navBarHeightPx.toDp() + 32.dp else 132.dp
@@ -1141,6 +1141,7 @@ fun MapScreen(
             topCardBottomPx = topCardBottomPx,
             navBannerBottomPx = navBannerBottomPx,
             navBarTopPx = navBarTopPx,
+            driveMapRender = driveMapRender,
             navOverviewTick = navOverviewTick,
             navRecenterTick = navRecenterTick,
             onNavRecenter = { vm.recenterNav(); navRecenterTick++ },
@@ -1658,71 +1659,25 @@ fun MapScreen(
                     },
                     onRoutes = if (state.travelMode == org.astian.suite.maps.core.model.TravelMode.DRIVE && (!state.replaying || state.demoDriving))
                         vm::toggleNavRoutes else null,
-                    onReport = if (org.astian.suite.maps.ui.community.CommunityReports.enabled.value)
-                        ({ org.astian.suite.maps.ui.community.CommunityReports.openPicker() }) else null,
                 )
                 // With pause in the bar, this slot is plain mute: one button, one meaning, no
                 // pop-out to reach past. Otherwise the two hold controls share one button here
                 // (tap opens, second tap pauses, long press mutes).
-                if (navPauseInBar) {
-                    // The glyph is the state; a tap opens the three voice choices (issue 735).
-                    org.astian.suite.maps.ui.nav.NavVoiceButton(muted = state.voiceMuted, onVoice = vm::setVoiceMode)
-                } else {
-                    org.astian.suite.maps.ui.nav.NavHoldControls(
-                        paused = state.navPaused,
-                        muted = state.voiceMuted,
-                        onPause = vm::toggleNavPause,
-                        onVoice = vm::setVoiceMode,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    org.astian.suite.maps.ui.community.ReportFab()
+                    if (navPauseInBar) {
+                        // The glyph is the state; a tap opens the three voice choices (issue 735).
+                        org.astian.suite.maps.ui.nav.NavVoiceButton(muted = state.voiceMuted, onVoice = vm::setVoiceMode)
+                    } else {
+                        org.astian.suite.maps.ui.nav.NavHoldControls(
+                            paused = state.navPaused,
+                            muted = state.voiceMuted,
+                            onPause = vm::toggleNavPause,
+                            onVoice = vm::setVoiceMode,
+                        )
+                    }
                 }
 
-            }
-        }
-
-        // "Searching for GPS" chip — the banner distance/ETA freeze silently on signal loss
-        // (tunnel, garage, Location toggled off); a confident-looking frozen arrow with no hint
-        // it's stale was the audit's "GPS loss is completely invisible" finding. The dot/puck
-        // already grays via the same flag.
-        if (state.navigating && (state.myLocationStale || state.navStarved)) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                shadowElevation = 4.dp,
-                // Pinned ABOVE the arrow (user 2026-09-18). The dot is the thing that has gone
-                // gray, so the message belongs on it rather than in a band at the bottom of the
-                // screen, where the mute pop-out and the speed widget were already sitting. The
-                // road-name pill takes the space under the arrow, so this one goes over it.
-                // Bottom center stays the fallback for the frames before a puck position exists
-                // (a detached camera, the first fix of a drive).
-                modifier = if (puckScreen.have.value) Modifier
-                    .widthIn(max = 260.dp)
-                    .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        layout(placeable.width, placeable.height) {
-                            val at = puckScreen.at.value ?: Offset(constraints.maxWidth / 2f, 0f)
-                            val margin = 8.dp.roundToPx()
-                            val maxX = (constraints.maxWidth - placeable.width - margin)
-                                .coerceAtLeast(margin)
-                            placeable.place(
-                                (at.x - placeable.width / 2f).roundToInt().coerceIn(margin, maxX),
-                                (at.y - PUCK_LABEL_GAP_PX - placeable.height).roundToInt()
-                                    .coerceAtLeast(margin),
-                            )
-                        }
-                    }
-                else Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = navBarClearance + 68.dp, start = 90.dp, end = 90.dp),
-            ) {
-                Text(
-                    stringResource(R.string.nav_gps_lost),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
             }
         }
 
@@ -1812,6 +1767,8 @@ fun MapScreen(
             },
         ) { frame ->
         val state = frame.state
+        val panelLimit = if (frame.overlay.keepsDriveMapClear(state.navigating))
+            Modifier.heightIn(max = panelMaxHeight) else Modifier
         when (frame.overlay) {
             BottomOverlay.ARRIVAL -> ArrivalSummary(
                 destinationLabel = state.arrivedLabel,
@@ -1841,7 +1798,7 @@ fun MapScreen(
                 onDismiss = vm::closeStopsEditor,
                 modifier = Modifier
                     .align(if (landscapeChrome) Alignment.BottomStart else Alignment.BottomCenter)
-                    .landscapeColumn(landscapeChrome, sidePanelWidthDp),
+                    .landscapeColumn(landscapeChrome, sidePanelWidthDp).then(panelLimit),
             )
 
             BottomOverlay.STEPS -> StepsSheet(
@@ -1942,7 +1899,7 @@ fun MapScreen(
                     offerKey = state.navTapOfferTick,
                     modifier = Modifier
                         .align(if (landscapeChrome) Alignment.BottomStart else Alignment.BottomCenter)
-                        .landscapeColumn(landscapeChrome, sidePanelWidthDp)
+                        .landscapeColumn(landscapeChrome, sidePanelWidthDp).then(panelLimit)
                         .navBarHost(landscapeChrome),
                 )
             }
@@ -2003,7 +1960,7 @@ fun MapScreen(
                     onPause = if (navPauseInBar) vm::toggleNavPause else null,
                     // Measured AFTER the padding → the bar surface itself; navBarClearance adds the
                     // padding + gap back. Everything stacked above the bar keys off this.
-                    modifier = Modifier.onGloballyPositioned {
+                    onBaseBarMeasured = { top, height, right ->
                         // Everything above the bar assumes a card floating 16dp over the system bar.
                         // Flush on the bottom edge (portrait) the bar holds that space itself, so
                         // it is taken back out here and the gaps above stay what they were.
@@ -2011,9 +1968,9 @@ fun MapScreen(
                             (androidx.core.view.ViewCompat.getRootWindowInsets(rootView)
                                 ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0) +
                                 (16 * rootView.resources.displayMetrics.density).toInt()
-                        navBarHeightPx = (it.size.height - inside).coerceAtLeast(1)
-                        navBarTopPx = it.boundsInWindow().top
-                        navBarRightPx.intValue = it.boundsInWindow().right.roundToInt()
+                        navBarHeightPx = (height - inside).coerceAtLeast(1)
+                        navBarTopPx = top
+                        navBarRightPx.intValue = right
                     },
                 )
             }
@@ -2203,7 +2160,7 @@ fun MapScreen(
                 // landscape layout, user 2026-07-20).
                 modifier = Modifier
                     .align(if (landscapeChrome) Alignment.BottomStart else Alignment.BottomCenter)
-                    .landscapeColumn(landscapeChrome, sidePanelWidthDp)
+                    .landscapeColumn(landscapeChrome, sidePanelWidthDp).then(panelLimit)
                     // Live top edge for the layers button's overlap gate (see placeSheetTopPx).
                     .then(sheetEdge.report),
             )
@@ -2234,7 +2191,7 @@ fun MapScreen(
                 // Landscape: left side panel like the place sheet (see its modifier note).
                 modifier = Modifier
                     .align(if (landscapeChrome) Alignment.BottomStart else Alignment.BottomCenter)
-                    .landscapeColumn(landscapeChrome, sidePanelWidthDp),
+                    .landscapeColumn(landscapeChrome, sidePanelWidthDp).then(panelLimit),
               )
             // Imported Google list preview: offer to save (nothing persisted until tapped).
             // A pill under the search bar, clear of the results sheet at the bottom.
@@ -2378,7 +2335,12 @@ fun MapScreen(
         // user an explicit way out (its tap stops the replay and resumes live GPS). A DEMO drive
         // (Settings → Simulate driving) is meant to look like real nav — its own "End" button stops
         // it (stopNav cancels the demo), so don't show the replay pill over the nav chrome.
-        MapFloaters(state, vm, sheetEdge)
+        MapFloaters(
+            state, vm, sheetEdge, panelMaxHeight, navBannerBottomPx,
+            if ((state.navigating || org.astian.suite.maps.ui.DrivingMode.on.value || movingFree) &&
+                !navSearchOpen && !org.astian.suite.maps.ui.PipMode.active.value)
+                driveMapStatus(driveMapRender.value, state.offlineMapDetail, state.offline) else null,
+        )
         // Search along the route: Google's page (the whole screen in portrait, the left column
         // over a dimmed map in landscape). Drawn last, so it covers the banner, bar and buttons.
         if (state.navigating && navSearchOpen && state.results.isEmpty()) {
@@ -2593,9 +2555,10 @@ fun MapScreen(
         // Download progress shows over a place sheet or the route chooser too (2026-09-28: an area
         // pick started from a dropped pin ran its whole pull with no card); only the search page
         // keeps every card off. Notices and the update offer stay bare-map only.
-        val downloadsOk = !searchOpen
-        val fasterOffer = state.navigating && state.fasterRoute != null
-        if (state.status != null || fasterOffer ||
+        val roadNotice = state.navigating && org.astian.suite.maps.ui.community.CommunityReports.alert.value != null
+        val downloadsOk = !searchOpen && !roadNotice
+        val fasterOffer = state.navigating && !roadNotice && state.fasterRoute != null
+        if ((!roadNotice && state.status != null) || fasterOffer ||
             (bareMap && (state.notices.isNotEmpty() || (BuildConfig.ALLOW_APK_INSTALLS && state.updateInfo != null))) ||
             (downloadsOk && (downloadingVoiceId != null || state.asrDownloadPct != null || downloadingRegion || state.areaDownloadPct != null))
         ) {
@@ -3823,6 +3786,7 @@ private fun MapSurface(
     topCardBottomPx: Int,
     navBannerBottomPx: Int,
     navBarTopPx: Float,
+    driveMapRender: androidx.compose.runtime.MutableState<DriveMapRender>,
     navOverviewTick: Int,
     navRecenterTick: Int,
     onNavRecenter: () -> Unit,
@@ -4208,6 +4172,7 @@ private fun MapSurface(
         onTransitStopTap = vm::onTransitStopTap,
         navBannerBottomPx = if (state.navigating) navBannerBottomPx else 0,
         navBarTopPx = navBarTopPx,
+        driveMapRender = driveMapRender,
         // Index into the SHOWN list (the same one ambientMarkersOf uploads), not the raw
         // pool - while a place is open the shown list drops the selected place's copy, so
         // raw-pool indices would be off by one past it.

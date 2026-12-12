@@ -1,6 +1,7 @@
 package org.astian.suite.maps.ui.nav
 
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.fillMaxSize
@@ -182,8 +183,11 @@ fun ManeuverBanner(
     // step, then the new card slides in from the opposite edge — like flicking a
     // pager. Below threshold it springs back.
     // The "Then" tab hangs off the card's lower left: the card's corner is square where they meet.
+    val conf = LocalConfiguration.current
+    val compact = conf.screenHeightDp < 500
+    val shortLandscape = compact && conf.screenWidthDp > conf.screenHeightDp
     val thenShown = nextText != null && nextType != null && isCompoundNext(nextDistanceMeters) &&
-        (previewing || distanceMeters <= laneShowM)
+        (previewing || (!shortLandscape && distanceMeters <= laneShowM))
     // A long next step can make the tab as wide as the card: then the right corner squares off too.
     var cardW by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var tabW by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -199,12 +203,10 @@ fun ManeuverBanner(
     // COMPACT mode on very short screens (ported from alltechdev/astian-dpad, credit ars18):
     // the 54dp glyph + full paddings buried the map on sub-500dp-tall displays, so the banner
     // shrinks its chrome there. Ordinary phones and tall head units never trip the gate.
-    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500
     // LARGE TEXT: in portrait the card and its "Then" tab stay within BANNER_MAX_FRACTION of the
     // screen. Past it the card's text steps down, never below the default size, and tries one step
     // back up at each new maneuver (never within one, so it cannot flip between two sizes).
     val baseDensity = LocalDensity.current
-    val conf = LocalConfiguration.current
     // In real px (the configuration's density): "Interface size" scales LocalDensity, not the screen.
     val capPx = if (conf.screenHeightDp > conf.screenWidthDp) {
         (conf.screenHeightDp * conf.densityDpi / 160f * BANNER_MAX_FRACTION).roundToInt()
@@ -633,30 +635,42 @@ internal fun LaneDiagram(
     // ROUNDABOUT / arrive / unknown) — in that case we can't say WHICH allowed direction we're
     // taking, so a valid lane lights ALL its arrows rather than guessing (and lighting the wrong one).
     val target = maneuverBucket(maneuver)
-    Surface(color = on.copy(alpha = 0.10f), shape = RoundedCornerShape(8.dp), modifier = modifier) {
-        Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            lanes.take(8).forEach { lane ->
-                val inds = lane.indications.ifEmpty { listOf("straight") }.distinct()
-                // In a valid lane, ONLY the arrow for the turn we're taking lights up — the other
-                // directions the lane also allows stay dim (so a "go straight" turn doesn't light
-                // the right-turn head on a straight-or-right lane). The active one = the lane's
-                // indication closest to the maneuver's direction. When the maneuver side is unknown
-                // (target null), light all of a valid lane's arrows. Invalid lanes: all dim.
-                val active = if (lane.valid && target != null) inds.minByOrNull { kotlin.math.abs(laneBucket(it) - target) } else null
-                fun lit(ind: String) = lane.valid && (target == null || ind == active)
-                // One SHARED vertical shaft + a head per indication (not a whole arrow each — that
-                // double-drew the shaft). Wider cell + smaller heads so two forked heads don't
-                // overlap; dim heads drawn first so the bright active head sits on top of any touch.
-                Canvas(Modifier.size(width = 30.dp, height = 26.dp)) {
-                    val cw = size.width; val ch = size.height
-                    val baseX = cw / 2f; val bendY = ch * 0.44f; val stroke = cw * 0.11f
-                    drawLine(if (lane.valid) bright else dim, Offset(baseX, ch * 0.92f), Offset(baseX, bendY), stroke, cap = StrokeCap.Round)
-                    inds.sortedBy { if (lit(it)) 1 else 0 }.forEach { ind ->
-                        laneHead(ind, if (lit(ind)) bright else dim, baseX, bendY, cw, ch, stroke)
+    val visibleLanes = lanes.take(8)
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val numbers = java.text.NumberFormat.getIntegerInstance(locale)
+    val selected = visibleLanes.mapIndexedNotNull { i, lane -> numbers.format(i + 1).takeIf { lane.valid } }
+    val description = selected.takeIf { it.isNotEmpty() }?.let {
+        stringResource(R.string.nav_recommended_lanes, it.joinToString(", "))
+    }
+    val semantics = if (description == null) Modifier else Modifier.semantics { contentDescription = description }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
+    ) {
+        Surface(color = on.copy(alpha = 0.10f), shape = RoundedCornerShape(8.dp), modifier = modifier.then(semantics)) {
+            Row(
+                Modifier.width((16 + visibleLanes.size * 36 - 6).dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                visibleLanes.forEach { lane ->
+                    val inds = lane.indications.ifEmpty { listOf("straight") }.distinct()
+                    // In a valid lane, ONLY the arrow for the turn we're taking lights up — the other
+                    // directions the lane also allows stay dim (so a "go straight" turn doesn't light
+                    // the right-turn head on a straight-or-right lane). The active one = the lane's
+                    // indication closest to the maneuver's direction. When the maneuver side is unknown
+                    // (target null), light all of a valid lane's arrows. Invalid lanes: all dim.
+                    val active = if (lane.valid && target != null) inds.minByOrNull { kotlin.math.abs(laneBucket(it) - target) } else null
+                    fun lit(ind: String) = lane.valid && (target == null || ind == active)
+                    // One SHARED vertical shaft + a head per indication (not a whole arrow each — that
+                    // double-drew the shaft). Wider cell + smaller heads so two forked heads don't
+                    // overlap; dim heads drawn first so the bright active head sits on top of any touch.
+                    Canvas(Modifier.weight(1f).height(26.dp)) {
+                        val cw = size.width; val ch = size.height
+                        val baseX = cw / 2f; val bendY = ch * 0.44f; val stroke = cw * 0.11f
+                        drawLine(if (lane.valid) bright else dim, Offset(baseX, ch * 0.92f), Offset(baseX, bendY), stroke, cap = StrokeCap.Round)
+                        inds.sortedBy { if (lit(it)) 1 else 0 }.forEach { ind ->
+                            laneHead(ind, if (lit(ind)) bright else dim, baseX, bendY, cw, ch, stroke)
+                        }
                     }
                 }
             }
@@ -880,6 +894,7 @@ fun NavControls(
     // Pause in the bar's right slot; null leaves the slot as it was.
     onPause: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onBaseBarMeasured: (top: Float, height: Int, right: Int) -> Unit = { _, _, _ -> },
 ) {
     val dark = isAppInDarkTheme()
     val amoled = isAppInAmoled()
@@ -894,13 +909,19 @@ fun NavControls(
     val density = LocalDensity.current
     val latestSteps by rememberUpdatedState(onSteps)
     val maxLiftPx = with(density) { (maxLift ?: (LocalConfiguration.current.screenHeightDp * NAV_BAR_LIFT_MAX_FRACTION).dp).toPx() }
+    val latestMaxLiftPx = rememberUpdatedState(maxLiftPx)
     // The preview's natural height (set in the well's layout pass): the drag never opens the
     // well past the rows it has, or the card would stand taller than the sheet that replaces it.
     val previewNaturalPx = remember { floatArrayOf(0f) }
     Card(
         modifier
             .fillMaxWidth()
-            .onGloballyPositioned { org.astian.suite.maps.ui.map.NavRouteBounds.barTopPx.intValue = it.positionInWindow().y.toInt() }
+            .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                val liftPx = (-lift.value).roundToInt()
+                org.astian.suite.maps.ui.map.NavRouteBounds.barTopPx.intValue = bounds.top.roundToInt()
+                onBaseBarMeasured(bounds.top + liftPx, it.size.height - liftPx, bounds.right.roundToInt())
+            }
             // dpad-ok: OK on NavBarTop's handle opens the step list, the same as this drag.
             .pointerInput(Unit) {
                 val commitPx = with(density) { NAV_BAR_LIFT_COMMIT_DP.dp.toPx() }
@@ -910,7 +931,7 @@ fun NavControls(
                     onVerticalDrag = { change, dy ->
                         change.consume()
                         tracker.addPosition(change.uptimeMillis, change.position)
-                        val cap = if (previewNaturalPx[0] > 0f) minOf(maxLiftPx, previewNaturalPx[0]) else maxLiftPx
+                        val cap = if (previewNaturalPx[0] > 0f) minOf(latestMaxLiftPx.value, previewNaturalPx[0]) else latestMaxLiftPx.value
                         liftScope.launch { lift.snapTo((lift.value + dy).coerceIn(-cap, 0f)) }
                     },
                     onDragEnd = {

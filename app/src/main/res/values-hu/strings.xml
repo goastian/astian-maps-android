@@ -1309,4 +1309,10 @@
     <string name="offline_region_legacy">Útvonalak mentve. Ellenőrizd a térképet és a helyeket, mielőtt offline módba váltasz.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
     <string name="community_reports_stale">A közösségi bejelentések elavultak lehetnek</string>
+    <string name="drive_map_loading">Térkép betöltése…</string>
+    <string name="drive_map_downloaded">Letöltött térkép</string>
+    <string name="drive_map_no_detail">Itt nincsenek útrészletek</string>
+    <string name="drive_map_unavailable">A térkép nem érhető el</string>
+    <string name="community_alert_details">Riasztás részleteinek megnyitása</string>
+    <string name="nav_recommended_lanes">Ajánlott sávok: %1$s</string>
 </resources>

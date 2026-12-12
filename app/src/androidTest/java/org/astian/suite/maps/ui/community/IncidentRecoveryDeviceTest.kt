@@ -223,7 +223,7 @@ class IncidentRecoveryDeviceTest {
         throw AssertionError("Condition failed. Reports=${ids()}, freshness=${CommunityReports.freshness.value}")
     }
 
-    private class IncidentServer : AutoCloseable {
+    internal class IncidentServer : AutoCloseable {
         private val listener = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         private val workers = Executors.newCachedThreadPool()
         private val sockets = ConcurrentHashMap.newKeySet<Socket>()

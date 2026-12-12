@@ -77,6 +77,18 @@ internal object NavFraming {
      *  (it sat half under the card on a drive, #781). */
     const val TURN_MARGIN_DP = 72.0
 
+    /** Space for the compact notice under the maneuver banner in portrait. */
+    const val NOTICE_MARGIN_DP = 28.0
+
+    /** Keep an approaching maneuver below the chrome during car guidance. */
+    const val NEAR_MANEUVER_M = 240.0
+
+    fun turnLookAhead(fullLookAhead: Boolean, carRoute: Boolean): Double = when {
+        fullLookAhead -> Double.POSITIVE_INFINITY
+        carRoute -> NEAR_MANEUVER_M
+        else -> 0.0
+    }
+
     /** MapLibre's world at z0 is 512 px wide; the equator in meters. Zoom, latitude and meters
      *  per dp relate through these two. */
     const val WORLD_PX_Z0 = 512.0
@@ -151,6 +163,12 @@ internal object NavFraming {
         if (barTopPx > 0.0 && pillAboveBar && pillHeightPx > 0.0) b -= BAR_PILL_GAP_DP * density + pillHeightPx
         if (speedTopPx > 0.0 && speedRightPx + MARGIN_DP * density > mapWidthPx / 2 - arrowHalfPx) b = min(b, speedTopPx)
         return if (b == Double.MAX_VALUE) 0.0 else b
+    }
+
+    /** Maximum height of a transient bottom panel below the follow arrow. */
+    fun bottomPanelRoom(mapHeightPx: Double, density: Double): Double {
+        val arrow = mapHeightPx * (1 + DEFAULT_PAD) / 2
+        return (mapHeightPx - arrow - ARROW_BELOW_PX - MARGIN_DP * density).coerceAtLeast(0.0)
     }
 
     /** What hangs under the arrow's point: its own glyph, and the road-name pill when that is pinned under it. */
@@ -395,13 +413,21 @@ internal class NavFramer {
      * room. Per frame, no allocation; the floor and the speed zoom are applied by
      * [NavFraming.withTurn].
      */
-    fun turnZoom(context: android.content.Context, mapHeightPx: Int, from: org.astian.suite.maps.core.model.LatLng, tiltDeg: Double): Double {
+    fun turnZoom(
+        context: android.content.Context,
+        mapHeightPx: Int,
+        from: org.astian.suite.maps.core.model.LatLng,
+        tiltDeg: Double,
+        maxDistanceM: Double = Double.POSITIVE_INFINITY,
+    ): Double {
         val target = NavTurnTarget.point ?: return Double.NaN
         val d = context.resources.displayMetrics.density
         if (d <= 0f || mapHeightPx <= 0) return Double.NaN
         val groundM = from.distanceTo(target)
+        if (groundM > maxDistanceM) return Double.NaN
         val arrowY = mapHeightPx * (1 + pad) / 2
-        val upDp = (arrowY - chromeTopPx) / d - NavFraming.TURN_MARGIN_DP
+        val noticeRoom = if (chromeTopPx > 0.0) NavFraming.NOTICE_MARGIN_DP else 0.0
+        val upDp = (arrowY - chromeTopPx) / d - NavFraming.TURN_MARGIN_DP - noticeRoom
         return NavFraming.turnZoomFlattening(groundM, upDp, mapHeightPx / d.toDouble(), tiltDeg, from.lat)
     }
 

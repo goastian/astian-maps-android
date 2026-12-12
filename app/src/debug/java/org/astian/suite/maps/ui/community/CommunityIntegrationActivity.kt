@@ -39,16 +39,18 @@ class CommunityIntegrationActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val turnBottom = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
             AstianTheme(darkTheme = false) {
                 Box(Modifier.fillMaxSize()) {
                     ManeuverBanner(
                         text = "Continúa por Avenida H15",
                         distanceMeters = 300.0,
                         modifier = Modifier.fillMaxWidth().statusBarsPadding().onGloballyPositioned {
-                            NavChromeEdges.bannerBottomPx = (it.positionInWindow().y + it.size.height).roundToInt()
+                            turnBottom.intValue = (it.positionInWindow().y + it.size.height).roundToInt()
+                            NavChromeEdges.bannerBottomPx = turnBottom.intValue
                         },
                     )
-                    CommunityHost(mapState.value, vm)
+                    CommunityHost(mapState.value, vm, navBannerBottomPx = turnBottom.intValue)
                     ReportFab(Modifier.align(Alignment.BottomEnd).padding(16.dp))
                 }
             }

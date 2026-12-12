@@ -5,6 +5,11 @@ import androidx.compose.animation.animateContentSize
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import org.astian.suite.maps.ui.map.DriveMapStatus
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +21,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,7 +94,6 @@ import org.astian.suite.maps.ui.icons.Sym
 import org.astian.suite.maps.ui.map.BottomPanel
 import org.astian.suite.maps.ui.map.MapUiState
 import org.astian.suite.maps.ui.map.MapViewModel
-import org.astian.suite.maps.ui.map.NavChromeEdges
 import org.astian.suite.maps.ui.nav.NavFab
 import org.astian.suite.maps.ui.rememberDpadAutoFocus
 import org.astian.suite.maps.ui.theme.isAppInDarkTheme
@@ -97,7 +104,13 @@ import org.astian.suite.maps.ui.theme.isAppInDarkTheme
  * Undo after sending, and the heads-up and "Still there?" question while driving.
  */
 @Composable
-internal fun BoxScope.CommunityHost(state: MapUiState, vm: MapViewModel) {
+internal fun BoxScope.CommunityHost(
+    state: MapUiState,
+    vm: MapViewModel,
+    panelMaxHeight: Dp = 200.dp,
+    navBannerBottomPx: Int = 0,
+    mapStatus: Int? = null,
+) {
     val driving = org.astian.suite.maps.ui.DrivingMode.on.value ||
         (state.navigating && state.travelMode == org.astian.suite.maps.core.model.TravelMode.DRIVE)
     androidx.compose.runtime.SideEffect { CommunityReports.driving.value = driving }
@@ -107,8 +120,26 @@ internal fun BoxScope.CommunityHost(state: MapUiState, vm: MapViewModel) {
         }
         onDispose { CommunityReports.leaveDriving() }
     }
-    if (!CommunityReports.enabled.value) return
     if (org.astian.suite.maps.ui.PipMode.active.value) return
+    val configuration = LocalConfiguration.current
+    val sideColumn = state.navigating && configuration.screenWidthDp > configuration.screenHeightDp
+    val gpsLost = state.navigating && (state.myLocationStale || state.navStarved)
+    if (sideColumn) {
+        DriveStatusChips(
+            mapStatus, gpsLost,
+            Modifier.align(AbsoluteAlignment.TopLeft).statusBarsPadding()
+                .absolutePadding(left = org.astian.suite.maps.ui.map.sidePanelWidth() + 10.dp, top = 8.dp)
+                .widthIn(max = 152.dp),
+        )
+    }
+    val belowBannerStatus = mapStatus.takeUnless { sideColumn }
+    val belowBannerGps = gpsLost && !sideColumn
+    if (!CommunityReports.enabled.value) {
+        if (belowBannerStatus != null || belowBannerGps) {
+            TopSlot(state, vm, navBannerBottomPx, belowBannerStatus, belowBannerGps, showCommunity = false)
+        }
+        return
+    }
     ReportsFeed(state, vm)
     if (driving) {
         if (CommunityReports.liveEnabled.value) LiveAlertsFeed(state, vm)
@@ -127,9 +158,9 @@ internal fun BoxScope.CommunityHost(state: MapUiState, vm: MapViewModel) {
             text = { Text(stringResource(R.string.community_consent_body)) },
         )
     }
-    if (CommunityReports.pickerOpen.value) ReportPicker(state, vm)
-    CommunityReports.selected.value?.let { IncidentCard(it, state, vm) }
-    TopSlot(state, vm)
+    if (CommunityReports.pickerOpen.value) ReportPicker(state, vm, panelMaxHeight)
+    CommunityReports.selected.value?.let { IncidentCard(it, state, vm, panelMaxHeight) }
+    TopSlot(state, vm, navBannerBottomPx, belowBannerStatus, belowBannerGps)
 }
 
 @Composable
@@ -320,7 +351,7 @@ internal fun IncidentBadge(type: IncidentType, subtype: String?, size: Dp) {
  * sent. Every type requires an explicit Send after optional detail selection.
  */
 @Composable
-private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
+private fun ReportPicker(state: MapUiState, vm: MapViewModel, panelMaxHeight: Dp) {
     val context = LocalContext.current
     var at by remember { mutableStateOf(state.myLocation) }
     val simulatedAtOpen = remember { state.replaying }
@@ -336,8 +367,8 @@ private fun ReportPicker(state: MapUiState, vm: MapViewModel) {
         val spot = at ?: return
         CommunityReports.report(vm, context, type, subtype, spot, heading)
     }
-    BottomPanel(onDismiss = { CommunityReports.pickerOpen.value = false }) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
+    BottomPanel(onDismiss = { CommunityReports.pickerOpen.value = false }, driveHeight = panelMaxHeight.takeIf { state.navigating }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
             val type = chosen
             Text(
                 if (type == null) stringResource(R.string.community_what) else stringResource(CommunityReports.typeLabel(type)),
@@ -458,15 +489,15 @@ private const val VOTE_NEAR_M = 1_500.0
 
 /** A report's card: what, where, when, how sure, and the two answers when the driver is near. */
 @Composable
-private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel) {
+private fun IncidentCard(incident: Incident, state: MapUiState, vm: MapViewModel, panelMaxHeight: Dp) {
     val context = LocalContext.current
     val first = rememberDpadAutoFocus(incident.id)
     val me = state.myLocation
     val external = incident.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE
     val near = !state.replaying && !external && me != null && me.distanceTo(LatLng(incident.lat, incident.lng)) <= VOTE_NEAR_M &&
         incident.id !in CommunityReports.mine
-    BottomPanel(onDismiss = { CommunityReports.selected.value = null }) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
+    BottomPanel(onDismiss = { CommunityReports.selected.value = null }, driveHeight = panelMaxHeight.takeIf { state.navigating }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IncidentBadge(incident.type, incident.subtype, 48.dp)
                 Spacer(Modifier.width(14.dp))
@@ -566,18 +597,26 @@ private fun details(incident: Incident, me: LatLng?): String {
 }
 
 /**
- * The slot under the search bar, or under the turn card in a drive: the Undo after a report, else
- * the report ahead while driving, which turns into "Still there?" 200 m before it.
+ * Under the search bar or maneuver banner. Navigation uses a single compact incident link
+ * and keeps feedback for an action already started by the driver.
  */
 @Composable
-private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
+private fun BoxScope.TopSlot(
+    state: MapUiState,
+    vm: MapViewModel,
+    navBannerBottomPx: Int,
+    mapStatus: Int?,
+    gpsLost: Boolean,
+    showCommunity: Boolean = true,
+) {
     if (state.navigating && (state.showSteps || state.editingStops || state.results.isNotEmpty())) return
     val context = LocalContext.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val landscape = state.navigating && configuration.screenWidthDp > configuration.screenHeightDp
-    val top = if (state.navigating && NavChromeEdges.bannerBottomPx > 0) {
-        with(density) { NavChromeEdges.bannerBottomPx.toDp() } + 8.dp
+    if (state.navigating && navBannerBottomPx == 0) return
+    val top = if (state.navigating) {
+        with(density) { navBannerBottomPx.toDp() } + 8.dp
     } else null
     val modifier = Modifier
         .align(if (landscape) Alignment.TopStart else Alignment.TopCenter)
@@ -588,6 +627,11 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
         .widthIn(max = 480.dp)
         .fillMaxWidth()
 
+    if (!showCommunity) {
+        DriveStatusChips(mapStatus, gpsLost, modifier)
+        return
+    }
+
     val sent = CommunityReports.lastSent.value
     val withdrawal = sent?.let { CommunityReports.withdrawing(it.incident.id) }
     LaunchedEffect(sent, withdrawal) {
@@ -596,18 +640,29 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
             if (CommunityReports.lastSent.value === sent) CommunityReports.lastSent.value = null
         }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val alert = CommunityReports.alert.value
+        val operationPending = CommunityReports.operations.value.values.any { it.visible }
+        if (state.navigating && alert != null && sent == null && !operationPending) {
+            CompactDriveAlert(alert)
+            DriveStatusChips(mapStatus, gpsLost)
+            return@Column
+        }
         val freshness = CommunityReports.freshness.value
-        if (freshness.stale && (freshness.lastSuccessAtMs != null || CommunityReports.items.value.isNotEmpty())) {
+        val showStale = alert == null && freshness.stale &&
+            (freshness.lastSuccessAtMs != null || CommunityReports.items.value.isNotEmpty())
+        if (showStale && (!state.navigating || (!operationPending && sent == null))) {
             SlotCard(Modifier.fillMaxWidth()) {
                 Text(
                     stringResource(R.string.community_reports_stale),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        if (CommunityReports.driving.value && !state.navRoutesOpen && CommunityReports.alert.value == null &&
+        if ((!state.navigating || !showStale) && CommunityReports.driving.value && !state.navRoutesOpen && alert == null &&
             sent == null && CommunityReports.operations.value.values.none { it.visible }) {
             RoadAlertStatus(state)
         }
@@ -615,7 +670,7 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
             operation.visible && when (val action = operation.action) {
                 is CommunityReports.Action.Report -> operation.phase != CommunityReports.Phase.CONFIRMED || sent?.withdrawToken == null
                 is CommunityReports.Action.Vote -> CommunityReports.selected.value?.id != action.incident.id &&
-                    CommunityReports.alert.value?.incident?.id != action.incident.id
+                    (state.navigating || alert?.incident?.id != action.incident.id)
                 is CommunityReports.Action.Withdraw -> true
             }
         }.forEach { operation ->
@@ -639,12 +694,32 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
                 }
             }
         }
-        when (val alert = CommunityReports.alert.value) {
+        if (!state.navigating) when (alert) {
             is AheadWatch.Heads -> HeadsCard(alert, Modifier.fillMaxWidth())
             is AheadWatch.Ask -> if (alert.incident.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) {
                 HeadsCard(AheadWatch.Heads(alert.incident, alert.distanceM), Modifier.fillMaxWidth())
             } else AskCard(alert, vm, Modifier.fillMaxWidth())
             null -> Unit
+        }
+        DriveStatusChips(mapStatus, gpsLost)
+    }
+}
+
+@Composable
+private fun DriveStatusChips(mapStatus: Int?, gpsLost: Boolean, modifier: Modifier = Modifier) {
+    if (mapStatus == null && !gpsLost) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (mapStatus != null) DriveMapStatus(mapStatus, if (gpsLost) Modifier.weight(1f, fill = false) else Modifier)
+        if (gpsLost) {
+            Surface(
+                modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            ) {
+                Text(stringResource(R.string.nav_gps_lost), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+            }
         }
     }
 }
@@ -718,6 +793,34 @@ private fun SlotCard(modifier: Modifier, content: @Composable () -> Unit) {
         shadowElevation = 6.dp,
         modifier = modifier,
     ) { content() }
+}
+
+/** Keeps the incident at a glance. Tapping opens the existing details and voting actions. */
+@Composable
+private fun CompactDriveAlert(alert: AheadWatch.Alert) {
+    val incident = alert.incident
+    val label = stringResource(CommunityReports.typeLabel(incident.type))
+    val distance = when (alert) {
+        is AheadWatch.Heads -> alert.distanceM
+        is AheadWatch.Ask -> alert.distanceM.takeUnless { alert.passed }
+    }
+    val message = if (distance == null) label else stringResource(
+        R.string.community_ahead, label, formatDistance(kotlin.math.round(distance / 50.0) * 50.0),
+    )
+    SlotCard(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(
+                onClickLabel = stringResource(R.string.community_alert_details),
+            ) { CommunityReports.selected.value = incident }
+                .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IncidentBadge(incident.type, incident.subtype, 28.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** A report on the way, 700 to 200 m out: what, how far, and on which road. */

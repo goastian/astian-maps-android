@@ -126,6 +126,10 @@ What Astian Maps does today, one line per feature. How each one works is in [SPE
 
 ## Navigation
 
+- Following the road while moving keeps secondary points of interest and house numbers out of the
+  way. The map restores local detail when stopped or exploring and shows whether offline roads are
+  available separately from GPS.
+
 - A turn banner with arrow, distance, road name, highway shields, exit numbers and lanes. Swipe it
   to look ahead. Street words are abbreviated on screen ("Court St", "NE 8th St"); the voice says
   them in full.

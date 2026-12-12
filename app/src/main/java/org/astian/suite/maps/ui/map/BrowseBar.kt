@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -223,8 +224,21 @@ private fun barColor(dark: Boolean, amoled: Boolean): Color = when {
  * Dialog, so a key-first device can place focus in it (docs/dpad.md).
  */
 @Composable
-internal fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+internal fun BottomPanel(
+    onDismiss: () -> Unit,
+    driveHeight: androidx.compose.ui.unit.Dp? = null,
+    content: @Composable () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = driveHeight == null),
+    ) {
+        if (driveHeight != null) {
+            val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            androidx.compose.runtime.SideEffect { window?.setDimAmount(0.16f) }
+        }
+        val conf = androidx.compose.ui.platform.LocalConfiguration.current
+        val side = driveHeight != null && conf.screenWidthDp > conf.screenHeightDp
         val shown = remember { MutableTransitionState(false) }
         shown.targetState = true
         val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
@@ -233,7 +247,7 @@ internal fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit)
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { dismiss.value() } },
-            contentAlignment = Alignment.BottomCenter,
+            contentAlignment = if (side) Alignment.BottomStart else Alignment.BottomCenter,
         ) {
             AnimatedVisibility(visibleState = shown, enter = slideInVertically { it } + fadeIn()) {
                 val dark = isAppInDarkTheme()
@@ -241,7 +255,8 @@ internal fun BottomPanel(onDismiss: () -> Unit, content: @Composable () -> Unit)
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                     color = if (dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
-                        .widthIn(max = 560.dp)
+                        .widthIn(max = if (side) sidePanelWidth() else 560.dp)
+                        .then(if (driveHeight != null) Modifier.heightIn(max = driveHeight) else Modifier)
                         .fillMaxWidth()
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {

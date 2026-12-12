@@ -362,10 +362,8 @@ fun StepsSheet(
                         .nestedScroll(dismissConn),
                     state = listState,
                 ) {
-                    // Preview: stops row (if any), then every step from the top. Nav: the passed steps,
-                    // then the stops row (it lists the stops still AHEAD, so it belongs at the boundary),
-                    // then the current step and the rest; the landing index is the first item after the
-                    // passed steps, so the list opens on the stops row / current step.
+                    // The compact driving list opens on the current maneuver. The stops editor is
+                    // one row below it, within reach while the map stays visible.
                     val firstAhead = cur ?: 0
                     fun LazyListScope.steps(range: IntRange) = items((range.last - range.first + 1).coerceAtLeast(0), key = { "s" + (range.first + it) }) { k ->
                         val i = range.first + k
@@ -386,9 +384,9 @@ fun StepsSheet(
                             modifier = if (i == firstAhead) Modifier.focusRequester(stepsAutoFocus) else Modifier,
                         )
                     }
-                    if (cur != null) steps(0 until cur)
+                    if (cur != null) steps(0..(cur.coerceAtMost(maneuvers.lastIndex)))
                     if (stopsRow != null) item(key = "stops") { stopsRow() }
-                    steps((cur ?: 0) until maneuvers.size)
+                    steps((if (cur == null) 0 else cur + 1) until maneuvers.size)
                     if (navForm) item(key = "tail") {
                         Spacer(Modifier.height(with(LocalDensity.current) { (if (tailPx < 0) capPx else tailPx).toDp() }))
                     }
@@ -399,7 +397,7 @@ fun StepsSheet(
 }
 
 /** The rows the nav bar's drag well shows under the figures: exactly what [StepsSheet] opens on in
- *  the nav form (stops row, then the current step and those after it, dividers included), so the
+ *  the nav form (current step, then the stops row and the upcoming steps), so the
  *  handover from the bar to the sheet moves nothing. Passed steps are left out: the well does not
  *  scroll, and the sheet opens with them scrolled out of view above. */
 @Composable
@@ -414,7 +412,7 @@ fun NavStepsPreview(
     maxRows: Int = 14,
 ) {
     CompositionLocalProvider(LocalStepsOnDark provides navBarLook().onDark) {
-        stopsRow?.invoke()
+        if (maneuvers.isEmpty()) stopsRow?.invoke()
         val from = currentStep.coerceIn(0, (maneuvers.size - 1).coerceAtLeast(0))
         for (i in from until minOf(maneuvers.size, from + maxRows)) {
             legStarts.firstOrNull { it.first == i }?.let { (_, name) -> StopDividerRow(name) }
@@ -427,11 +425,12 @@ fun NavStepsPreview(
                 destAddress = destAddress,
                 onClick = null,
             )
+            if (i == from) stopsRow?.invoke()
         }
     }
 }
 
-/** The stops still ahead on the drive, above the step list (issue #402): a pin glyph, the names
+/** The stops still ahead on the drive (issue #402): a pin glyph, the names
  *  in order, and Edit stops, which opens the same stops editor the chooser uses (reorder, remove,
  *  add; one replan on Done). Same padding grammar as [StepRow] so it reads as part of the list;
  *  drawn by the sheet AND the bar's drag preview. */

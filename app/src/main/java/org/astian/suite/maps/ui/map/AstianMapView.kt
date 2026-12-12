@@ -8,6 +8,7 @@ import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -208,7 +209,6 @@ private const val TILE_LOD_RADIUS = 1.0
 private const val TILE_LOD_SCALE = 6.0
 private const val IDLE_WORK_GAP_MS = 1000L
 /** In a drive the house-number box only moves below this speed (10 mph). */
-private const val HOUSE_NUMBER_NAV_MAX_MPS = 4.5f
 private const val IDLE_WORK_TRAIL_MS = 250L
 private const val NAV_CUT_M = 400.0       // cut piece length: 256 gradient texels over 400 m = 1.6 m each
 private const val NAV_CUT_SLACK_M = 100.0 // slide the piece forward when the arrow gets this close to its end
@@ -543,6 +543,12 @@ private var lastAppliedTransitStops: List<org.astian.suite.maps.core.data.transi
 data class SavedPin(val lat: Double, val lng: Double, val icon: String, val color: Long, val iconUrl: String? = null, val name: String = "")
 private var lastTransitBusHidden: Boolean? = null // gate the poi_transit filter flip
 private var origPoiTransitFilter: Expression? = null // basemap filter to restore when coverage goes
+private val SECONDARY_DRIVE_LAYERS = setOf(
+    "highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us",
+    "astian-bikeroutes", "astian-trails", "label_other", "label_village",
+    "road_one_way_arrow", "road_one_way_arrow_opposite",
+)
+private val BUSINESS_POI_LAYERS = setOf("poi_r1", "poi_r7", "poi_r20")
 private var lastOsmPoiVis: String? = null // identity-gate the basemap-POI visibility flips
 private var lastPreviewTransitHidden: Boolean? = null // route preview: transit icons step aside too
 private var lastPoiFuelOnly: Boolean? = null // identity-gate the nav gas-stations-only filter flips
@@ -785,7 +791,7 @@ private val paintedRoadsHttp by lazy { okhttp3.OkHttpClient() }
  * The location dot also shows a heading arrow when a GPS bearing is available.
  */
 @Composable
-fun AstianMapView(
+internal fun AstianMapView(
     styleUri: String,
     myLocation: LatLng?,
     myBearing: Float?,
@@ -850,7 +856,7 @@ fun AstianMapView(
     // list deliberately re-frames).
     holdMarkerFit: Boolean = false,
     navMode: Boolean,
-    navDriveMode: Boolean = false, // navigating a DRIVE route -> the aggressive car-mode declutter
+    navDriveMode: Boolean = false, // the active route uses a car
     navLabelExclude: List<String> = emptyList(), // roads already DRIVEN: never bubble-label the road you're ON
     navUpcomingRoads: List<String> = emptyList(), // the next turns' target roads: always bubble-labeled
     // Foreign-name romanizing (issue #184): as nav road tiles load, report each road's local name ->
@@ -943,6 +949,7 @@ fun AstianMapView(
     speedCameras: List<org.astian.suite.maps.core.data.SpeedCamera> = emptyList(), // fixed radar cameras (issue #229)
     transitStops: List<org.astian.suite.maps.core.data.transit.Transitous.MapStop> = emptyList(), // canonical GTFS stops at street zoom
     navBannerBottomPx: Int = 0, // measured screen-Y of the maneuver banner's bottom edge; drops the compass below it during nav
+    driveMapRender: androidx.compose.runtime.MutableState<DriveMapRender>? = null,
     navBarTopPx: Float = 0f, // the nav bar's top edge in window px (0 = unknown); passed street bubbles fade out above it
     // Compass tap: return true to CONSUME (nav uses it to toggle heading-up/north-up); false runs
     // the default reorient-to-north animation.
@@ -1137,6 +1144,7 @@ fun AstianMapView(
     val browseDrive = remember { doubleArrayOf(0.0, 0.0, Double.NaN, 0.0) }
     val lastBrowse = remember { doubleArrayOf(Double.NaN, Double.NaN, Double.NaN) } // last applied [lat,lng,bearing] (skip no-op frames)
     val viewport = rememberUpdatedState(onViewport)
+    val coverageRender = rememberUpdatedState(driveMapRender)
     val dpadHolder = rememberUpdatedState(dpadController)
     val gestureMove = remember { booleanArrayOf(false) }
     val navZoomSpeed = remember { floatArrayOf(0f) }          // low-passed speed driving the nav zoom
@@ -1668,14 +1676,14 @@ fun AstianMapView(
         }
     }
 
-    // Declutter POIs during turn-by-turn (Google-style): POI labels re-run symbol collision on
-    // every nav camera rotate/zoom and pop in and out at zoom thresholds. Hide ALL POI tiers
-    // while navigating (keeping even the top rank still left labels flickering at the threshold)
-    // for a clean nav map, and restore on exit. Keyed on styleRef so it re-applies after a style
-    // (re)load (dark/light flip), which recreates the layers at default visibility.
-    // Drive start: the places layers stay off through the fly-in (see placesNavHold). Its own
-    // effect, keyed on the drive alone: a style reload mid-hold rebuilds the layers through
-    // applyOpenPlacesHidden, which reads the flag, and ending the drive early releases it.
+    val followingCar = if (navMode) navDriveMode && navFollowing else driveFollowing
+    var reducedDriveDetail by remember { mutableStateOf(false) }
+    val reduceDetail = DriveMapDetail.reduced(followingCar && !locationStale, mySpeed, reducedDriveDetail)
+    SideEffect { reducedDriveDetail = reduceDetail }
+    val reduceDetailHolder = rememberUpdatedState(reduceDetail)
+    val driveAmbientPois = if (reduceDetail) emptyList() else ambientPois
+    val driveAmbientCovers = !reduceDetail && ambientCoversView
+
     // The building-overlay gate during a drive. Its other triggers are camera-idle events, which
     // a follow camera never produces, so a drive that began from the route overview (below z16,
     // where the gate does nothing) kept the footprints hidden to the end: a street OSM has no
@@ -1701,19 +1709,8 @@ fun AstianMapView(
             styleRef?.let { applyOpenPlacesHidden(it) }
         }
     }
-    LaunchedEffect(navMode, navDriveMode, styleRef, topographyOn) {
+    LaunchedEffect(navMode, styleRef) {
         val style = styleRef ?: return@LaunchedEffect
-        val vis = if (navMode) Property.NONE else Property.VISIBLE
-        runCatching {
-            listOf("poi_r1", "poi_r7", "poi_r20", "poi_transit").forEach { id ->
-                style.getLayer(id)?.setProperties(PropertyFactory.visibility(vis))
-            }
-        }
-        // This write races applyData's ambient/search suppression of the same layers: forcing
-        // VISIBLE on nav end while its gate still says NONE left doubled icons until the next
-        // state flip. Nulling the gate makes the next applyData frame re-assert the right value.
-        lastOsmPoiVis = null; lastPreviewTransitHidden = null
-        lastPoiFuelOnly = null
         // Stop signs + lights are a NAV aid from z15.4 — a hair UNDER the nav camera's 15.5 zoom
         // floor, so they can't blink out at highway speed (the old 16 sat above the floor and the
         // icons vanished exactly when the auto-zoom pulled back, half of issue #248). On the browse
@@ -1728,60 +1725,18 @@ fun AstianMapView(
             (style.getLayer(CONTROLS_LAYER))?.minZoom = minZ
             (style.getLayer(CONTROLS_CLAIM_LAYER))?.minZoom = minZ
         }
-        // Bus-stop icons + their name labels are browse furniture, not a driving aid — hide the
-        // canonical GTFS stops layer during turn-by-turn (user drive 2026-07-14) and restore on
-        // exit. The per-viewport stop FETCH is also skipped while navigating (MapViewModel).
-        runCatching {
-            style.getLayer(TRANSIT_STOPS_LAYER)
-                ?.setProperties(PropertyFactory.visibility(if (navMode) Property.NONE else Property.VISIBLE))
-        }
-        // CAR-MODE strip (drive nav only, 2026-07-16 - the battery report): basemap highway
-        // shields (a wall of badges including the other carriageway's; the banner's chips carry
-        // the route refs), bike/trail accent lines, hillshade, the transit-lines accent, and the
-        // address-overlay number layers (their minZoom arms at 17 during slow nav, fetching tiles
-        // for labels nobody reads while driving - the VM also skips their per-viewport refresh
-        // while DRIVE-navigating). Walking and biking keep all of it: a bike route NEEDS the bike
-        // accents and a walk to an address needs the house numbers - only the car declutters this
-        // hard. Every one is a plain-visibility layer with no competing owner, so a blanket
-        // restore on nav end is safe (ensureTransit adds/removes its layer by the toggle - a
-        // missing layer just no-ops here).
-        //
-        // THE HILLSHADE IS NOT IN THAT LIST, and must not be (issue #261). It is the one layer
-        // here whose visibility has a SECOND owner - the Settings > Map "Topography" toggle,
-        // which ensureTopography applies to a layer that is always present. This effect runs at
-        // startup with navMode false, so a blanket restore turned terrain relief ON for everyone
-        // regardless of the pref; flipping the toggle then hid it "correctly" and the bug looked
-        // session-specific. Restore it to the TOGGLE instead, and key the effect on it so a flip
-        // mid-drive is not lost.
-        val dvis = if (navMode && navDriveMode) Property.NONE else Property.VISIBLE
-        runCatching {
-            ensureTopography(style, topographyOn && !(navMode && navDriveMode))
-        }
-        val driveSet = navMode && navDriveMode && navTapPlaces
-        if (driveSet != placesNavDriveSet) {
-            placesNavDriveSet = driveSet
-            applyOpenPlacesHidden(style)
-        }
-        if (placesNavFuelOnly != (navMode && navDriveMode && !navTapPlaces)) {
-            placesNavFuelOnly = navMode && navDriveMode && !navTapPlaces
-            applyOpenPlacesHidden(style)
-        }
-        runCatching {
-            (
-                listOf(
-                    "highway-shield-non-us", "highway-shield-us-interstate", "road_shield_us",
-                    "astian-bikeroutes", "astian-trails", TRANSIT_LAYER,
-                    // Neighborhood/hamlet titles (2026-07-16): the read-by-nobody label tier.
-                    // WATER names deliberately STAY (user 2026-07-16: liked them, and rivers are
-                    // real landmarks - Google keeps major water names in nav too; a viewport has
-                    // a handful at most, so the cost is noise). Town/city/state stay likewise.
-                    "label_other", "label_village",
-                    // One-way arrows (2026-09-29): a symbol every few dozen meters along every
-                    // one-way street from z16, the nav zoom; the route line says which way to go.
-                    "road_one_way_arrow", "road_one_way_arrow_opposite",
-                ).mapNotNull { style.getLayer(it) } +
-                    style.layers.filter { it.id.startsWith("astian-addr-") }
-                ).forEach { it.setProperties(PropertyFactory.visibility(dvis)) }
+    }
+    LaunchedEffect(reduceDetail, navMode, navTapPlaces, styleRef) {
+        val style = styleRef ?: return@LaunchedEffect
+        turnDeclutter.restore(style) { applyOpenPlacesHidden(it) }
+        placesNavDriveSet = reduceDetail && navMode && navTapPlaces
+        placesNavFuelOnly = reduceDetail && !placesNavDriveSet
+        applyOpenPlacesHidden(style)
+        val visibility = PropertyFactory.visibility(if (reduceDetail) Property.NONE else Property.VISIBLE)
+        style.layers.forEach { layer ->
+            if (layer.id.substringBefore(org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX) in SECONDARY_DRIVE_LAYERS) {
+                layer.setProperties(visibility)
+            }
         }
     }
 
@@ -2457,7 +2412,7 @@ fun AstianMapView(
     // view (two drawings of one track, a few meters apart, read as a smear).
     val accentMetro = transitMetro && transitLines.none { it.kind == org.astian.suite.maps.core.data.transit.Transitous.Kind.METRO }
     val accentTrains = transitTrains && transitLines.none { it.kind == org.astian.suite.maps.core.data.transit.Transitous.Kind.TRAIN }
-    val driveNavNow = navMode && navDriveMode
+    val driveNavNow = reduceDetail
     LaunchedEffect(transitLines, transitOn, transitMetro, transitTrains, styleRef, driveNavNow, darkTheme) {
         val style = styleRef ?: return@LaunchedEffect
         runCatching { ensureTransitLines(style, if (transitOn && !driveNavNow) transitLines else emptyList(), transitMetro, transitTrains, darkTheme) }
@@ -2489,18 +2444,6 @@ fun AstianMapView(
         val style = styleRef ?: return@LaunchedEffect
         runCatching { style.layers.filter { it.id.startsWith("astian-addr-") }.forEach { style.removeLayer(it) } }
         runCatching { style.sources.filter { it.id.startsWith("astian-addr-src-") }.forEach { style.removeSource(it) } }
-        // The overlay statewide data covers what OSM has too — hide the basemap number layer while the overlay
-        // is active, or the SAME address renders twice at a slight offset (device-seen: "5611" / "5607" doubled).
-        runCatching {
-            val numbers = style.getLayer("astian-housenumber") ?: return@runCatching
-            val wasHidden = numbers.visibility.value == Property.NONE
-            numbers.setProperties(PropertyFactory.visibility(if (addressOverlays.isEmpty()) Property.VISIBLE else Property.NONE))
-            // Shown again: its box stood still while it was hidden. Moved here it costs nothing
-            // more, the visibility change re-lays out the tiles in this frame anyway.
-            if (wasHidden && addressOverlays.isEmpty()) {
-                mapRef?.let { m -> restrictHouseNumbers(m, m.projection.visibleRegion.latLngBounds, houseNumberBox) }
-            }
-        }
         // Over satellite imagery: white-with-black-halo like every other label (these layers
         // mount AFTER applySatelliteLabels' style-load sweep, so they style themselves).
         val txt = if (satelliteOn) "#ffffff" else if (darkTheme) "#9aa0a6" else "#8a8a8a"
@@ -2585,6 +2528,22 @@ fun AstianMapView(
     // same frame anyway. A walk or a ride keeps it at opacity 0.
     val b3dKeep = org.astian.suite.maps.ui.Buildings3d.on.value && !satelliteOn && !driveNavNow
     val buildings3d = b3dKeep && !navMode && tilted3d.value
+    LaunchedEffect(styleRef, addressOverlays, reduceDetail) {
+        val style = styleRef ?: return@LaunchedEffect
+        val browseNumbers = !reduceDetail && addressOverlays.isEmpty()
+        style.layers.forEach { layer ->
+            val visible = when {
+                layer.id.substringBefore(org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX) == "astian-housenumber" -> browseNumbers
+                layer.id.startsWith("astian-addr-") -> !reduceDetail
+                else -> return@forEach
+            }
+            layer.setProperties(PropertyFactory.visibility(if (visible) Property.VISIBLE else Property.NONE))
+        }
+        if (browseNumbers) mapRef?.let { m ->
+            restrictHouseNumbers(m, m.projection.visibleRegion.latLngBounds, houseNumberBox)
+        }
+    }
+
     LaunchedEffect(buildings3d, b3dKeep, styleRef) {
         runCatching {
             val style = styleRef ?: return@runCatching
@@ -3428,8 +3387,12 @@ fun AstianMapView(
                     // ZOOM TO THE NEXT TURN (issue #781, SPEC 4.7 Framing): heading-up, the zoom
                     // pulls out until the next maneuver sits under the turn card, never closer than
                     // the speed's and never below the floor (turnZoomMin). The same ease as the speed zoom.
-                    val turnZoomRaw = if (org.astian.suite.maps.ui.ZoomToTurn.on.value && !navNorthUpHolder.value && navUserZoom[0].isNaN())
-                        navPuck.framer.turnZoom(context, cam.height.toInt(), pt, tiltForTurn) else Double.NaN
+                    val fullLookAhead = org.astian.suite.maps.ui.ZoomToTurn.on.value
+                    val lookAhead = NavFraming.turnLookAhead(fullLookAhead, navDriveMode)
+                    val turnZoomRaw = if (lookAhead > 0.0 && !navNorthUpHolder.value && navUserZoom[0].isNaN())
+                        navPuck.framer.turnZoom(context, cam.height.toInt(), pt,
+                            if (fullLookAhead) tiltForTurn else minOf(tiltForTurn, liveTilt), lookAhead)
+                    else Double.NaN
                     val tgtZoom = if (!navUserZoom[0].isNaN()) navUserZoom[0] else NavFraming.withTurn(speedZoom, turnZoomRaw, NavFraming.turnFloor())
                     // The camera turns toward the maneuver it frames, up to 45 degrees off the
                     // heading, so a far turn off to the side sits in the frame (NavFraming.turnYaw).
@@ -4603,7 +4566,7 @@ fun AstianMapView(
                     // reaches the box's edge every few hundred meters. The box waits for the car
                     // to be slow: nobody reads house numbers at speed, and the relayout is a
                     // dropped frame under a moving map.
-                    if (!(navModeHolder.value && (mySpeedHolder.value ?: 0f) > HOUSE_NUMBER_NAV_MAX_MPS)) restrictHouseNumbers(map, b, houseNumberBox)
+                    if (!reduceDetailHolder.value) restrictHouseNumbers(map, b, houseNumberBox)
                     viewport.value(
                         b.latitudeSouth, b.longitudeWest, b.latitudeNorth, b.longitudeEast,
                         map.cameraPosition.zoom,
@@ -4680,6 +4643,38 @@ fun AstianMapView(
                 }.getOrDefault("") == "true"
                 // Always on, a counter per frame: the trip recorder's map frame rate (MapPerf).
                 mv.addOnDidFinishRenderingFrameListener { fully, _, _ -> MapPerf.mapFrame(fully) }
+                mv.addOnDidFailLoadingMapListener { coverageRender.value?.value = DriveMapRender.UNAVAILABLE }
+                mv.addOnDidFinishRenderingMapListener { fully ->
+                    if (fully && coverageRender.value?.value == DriveMapRender.LOADING) {
+                        coverageRender.value?.value = DriveMapRender.READY
+                    }
+                }
+                mv.addOnTileActionListener { operation, x, y, z, _, _, source ->
+                    if (source == "openmaptiles" || source == LOCAL_BASEMAP_SRC ||
+                        source.startsWith(LOCAL_BASEMAP_SRC + org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX)) {
+                        when (operation) {
+                            org.maplibre.android.tile.TileOperation.Error -> {
+                                val center = map.cameraPosition.target
+                                if (center != null && org.astian.suite.maps.offline.PmtilesReader.tileOf(
+                                        center.latitude, center.longitude, z,
+                                    ) == (x to y) && source == "openmaptiles") {
+                                    coverageRender.value?.value = DriveMapRender.UNAVAILABLE
+                                }
+                            }
+                            org.maplibre.android.tile.TileOperation.EndParse -> {
+                                val render = coverageRender.value
+                                if (render?.value == DriveMapRender.LOADING) render.value = DriveMapRender.READY
+                                else if (render?.value == DriveMapRender.UNAVAILABLE) {
+                                    val center = map.cameraPosition.target
+                                    if (center != null && org.astian.suite.maps.offline.PmtilesReader.tileOf(
+                                            center.latitude, center.longitude, z,
+                                        ) == (x to y)) render.value = DriveMapRender.READY
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
                 mv.addOnTileActionListener { action, _, _, _, _, _, _ ->
                     if (action == org.maplibre.android.tile.TileOperation.RequestedFromNetwork ||
                         action == org.maplibre.android.tile.TileOperation.RequestedFromCache
@@ -5265,6 +5260,7 @@ fun AstianMapView(
             // too, so they re-ran in the load window against the stale reference. Null the ref
             // FIRST so every effect bails until the new style lands in the callback.
             styleRef = null
+            driveMapRender?.value = DriveMapRender.LOADING
             map.setStyle(builder) { style ->
                 styleRef = style
                 if (basemapArchive != null && basemapDriveArchives.isEmpty()) {
@@ -5324,7 +5320,7 @@ fun AstianMapView(
                 }
                 if (satelliteOn) applySatelliteLabels(style)
                 emphasizeShields(context, style)
-                applyData(map, style, context, darkTheme, ambientCoversView, routePolyline, routeColor, routeDashed, routeTrafficSpans, alternates, altColor, markers, ambientPois, trafficControls, flockCameras, speedCameras, transitStops, mePaint, meBearing, myAccuracyM, locationStale, previewTarget, routeProgress, navMode, navDriveMode, parkingSpot, savedPins, poisEnabled, svPose)
+                applyData(map, style, context, darkTheme, driveAmbientCovers, routePolyline, routeColor, routeDashed, routeTrafficSpans, alternates, altColor, markers, driveAmbientPois, trafficControls, flockCameras, speedCameras, transitStops, mePaint, meBearing, myAccuracyM, locationStale, previewTarget, routeProgress, navMode, reduceDetail, parkingSpot, savedPins, poisEnabled, svPose)
                 ensureSatellite(style, satelliteOn)
                 ensureNavRoadLabels(style, navMode, darkTheme, context.resources.displayMetrics.density, navLabelExclude)
                 // The traffic raster is Google's tile server; off entirely without Google, and
@@ -5334,11 +5330,11 @@ fun AstianMapView(
                 // blinked (issue 733).
                 ensureTraffic(style, trafficOn && !navMode && !org.astian.suite.maps.ui.GoogleFree.on.value)
                 ensureTransit(style, transitOn, accentMetro, accentTrains)
-                ensureTopography(style, topographyOn)
+                ensureTopography(style, topographyOn && !reduceDetail)
             }
         } else {
             styleRef?.let {
-                applyData(map, it, context, darkTheme, ambientCoversView, routePolyline, routeColor, routeDashed, routeTrafficSpans, alternates, altColor, markers, ambientPois, trafficControls, flockCameras, speedCameras, transitStops, mePaint, meBearing, myAccuracyM, locationStale, previewTarget, routeProgress, navMode, navDriveMode, parkingSpot, savedPins, poisEnabled, svPose)
+                applyData(map, it, context, darkTheme, driveAmbientCovers, routePolyline, routeColor, routeDashed, routeTrafficSpans, alternates, altColor, markers, driveAmbientPois, trafficControls, flockCameras, speedCameras, transitStops, mePaint, meBearing, myAccuracyM, locationStale, previewTarget, routeProgress, navMode, reduceDetail, parkingSpot, savedPins, poisEnabled, svPose)
                 // AUDIT FIX 3e (2026-07-15): the ensure* helpers are idempotent but each call
                 // probes the style over JNI (getLayer/getSource) - per recomposition, that's
                 // four probe sets during every camera flight for nothing. They only need to run
@@ -5346,7 +5342,7 @@ fun AstianMapView(
                 // them unconditionally on a fresh style.
                 val ensureKey = (if (satelliteOn) 1 else 0) or (if (trafficOn) 2 else 0) or
                     (if (transitOn) 4 else 0) or (if (topographyOn) 8 else 0) or
-                    (if (navMode) 16 else 0) or (if (darkTheme) 32 else 0) or
+                    (if (navMode) 16 else 0) or (if (darkTheme) 32 else 0) or (if (reduceDetail) 128 else 0) or
                     (if (accentMetro) 64 else 0) or (if (accentTrains) 128 else 0)
                 if (ensureKey != lastEnsureKey[0]) {
                     lastEnsureKey[0] = ensureKey
@@ -5354,7 +5350,7 @@ fun AstianMapView(
                     ensureSatellite(it, satelliteOn)
                     ensureTraffic(it, trafficOn && !navMode && !org.astian.suite.maps.ui.GoogleFree.on.value)
                     ensureTransit(it, transitOn, accentMetro, accentTrains)
-                    ensureTopography(it, topographyOn)
+                    ensureTopography(it, topographyOn && !reduceDetail)
                 }
             }
         }
@@ -5502,10 +5498,18 @@ fun AstianMapView(
                         val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
                         // The same zoom to the next turn as the ticker's, so a reroute does not
                         // zoom in while the car is off the line and back out when it is on the new one.
+                        val fullLookAhead = org.astian.suite.maps.ui.ZoomToTurn.on.value
+                        val lookAhead = NavFraming.turnLookAhead(fullLookAhead, navDriveMode)
                         val zoom = when {
                             !navUserZoom[0].isNaN() -> navUserZoom[0]
-                            org.astian.suite.maps.ui.ZoomToTurn.on.value && !navNorthUpOn ->
-                                NavFraming.withTurn(speedZoom, navPuck.framer.turnZoom(context, map.height.toInt(), loc, if (navTiltCeiling[0].isNaN()) 55.0 else minOf(55.0, navTiltCeiling[0])), NavFraming.turnFloor())
+                            lookAhead > 0.0 && !navNorthUpOn -> {
+                                navPuck.framer.track(android.os.SystemClock.uptimeMillis(), context, map.width.toInt(),
+                                    map.height.toInt(), navBarTopHolder.value)
+                                val tilt = if (!fullLookAhead) map.cameraPosition.tilt
+                                    else if (navTiltCeiling[0].isNaN()) 55.0 else minOf(55.0, navTiltCeiling[0])
+                                val turn = navPuck.framer.turnZoom(context, map.height.toInt(), loc, tilt, lookAhead)
+                                NavFraming.withTurn(speedZoom, turn, NavFraming.turnFloor())
+                            }
                             else -> speedZoom
                         }
                         val preTilt = NavFraming.tiltAt(zoom, 55.0) // flatter when that zoom is far out
@@ -9880,7 +9884,7 @@ private fun applyData(
     preview: LatLng?,
     routeProgress: Float,
     navMode: Boolean,
-    navDriveMode: Boolean,
+    reduceDetail: Boolean,
     parkingSpot: LatLng? = null,
     savedPins: List<SavedPin> = emptyList(),
     poisEnabled: Boolean = true,
@@ -10197,10 +10201,7 @@ private fun applyData(
     // core keeps Google's data and the outskirts keep OSM's, merging as fresh fetches land).
     // Master POI switch (user 2026-07-15): off hides the OSM fallback business POIs too, so the
     // basemap is genuinely clean; searched results/pins are unaffected.
-    // During NAV the basemap POIs stay up but narrow to GAS STATIONS ONLY (user 2026-07-17,
-    // refining 2026-07-16's "keep gas stations in nav": everything else is clutter over the
-    // route); only the master switch hides them outright. The ambient-dots and many-results
-    // suppressors apply to the browse map alone.
+    // Driving detail uses the same fuel filter for the guided and free-drive maps.
     // The open places layer covering the view does NOT hide them any more (2026-09-15): the two
     // sources draw the same businesses (a bank showed twice before), but blanket-hiding also lost
     // every business Overture lacks. osmFillIn drops the doubles by name on camera idle instead.
@@ -10211,25 +10212,28 @@ private fun applyData(
         placesPreviewHidden = previewing
         applyOpenPlacesHidden(style)
     }
-    val osmPoiVis = if (!poisEnabled || previewing || osmOneSet || (!navMode && (ambientCoversView || markers.size > 1))) Property.NONE else Property.VISIBLE
+    val osmPoiVis = if (!poisEnabled || previewing || osmOneSet || ambientCoversView || markers.size > 1) Property.NONE else Property.VISIBLE
     if (osmPoiVis != lastOsmPoiVis) {
-        listOf("poi_r1", "poi_r7", "poi_r20").forEach { id ->
-            style.getLayer(id)?.setProperties(PropertyFactory.visibility(osmPoiVis))
+        style.layers.forEach { layer ->
+            if (layer.id.substringBefore(org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX) in BUSINESS_POI_LAYERS) {
+                layer.setProperties(PropertyFactory.visibility(osmPoiVis))
+            }
         }
         lastOsmPoiVis = osmPoiVis
     }
-    // Route preview hides the transit icons with the rest (basemap stations and the stop badges).
-    // Never touched while navigating: the nav declutter effect owns both layers then.
-    if (!navMode && previewing != lastPreviewTransitHidden) {
-        val v = if (previewing) Property.NONE else Property.VISIBLE
-        style.getLayer("poi_transit")?.setProperties(PropertyFactory.visibility(v))
-        style.getLayer(TRANSIT_STOPS_LAYER)?.setProperties(PropertyFactory.visibility(v))
-        lastPreviewTransitHidden = previewing
+    val hideTransitStops = previewing || reduceDetail
+    if (hideTransitStops != lastPreviewTransitHidden ||
+        (hideTransitStops && style.getLayer(TRANSIT_STOPS_LAYER)?.visibility?.value == Property.VISIBLE)) {
+        val visibility = PropertyFactory.visibility(if (hideTransitStops) Property.NONE else Property.VISIBLE)
+        style.layers.forEach { layer ->
+            if (layer.id.substringBefore(org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX) == "poi_transit" ||
+                layer.id == TRANSIT_STOPS_LAYER) layer.setProperties(visibility)
+        }
+        lastPreviewTransitHidden = hideTransitStops
     }
-    val fuelOnly = navMode && navDriveMode // walking/biking keeps the normal POI mix (Google does)
-    if (fuelOnly != lastPoiFuelOnly) {
-        applyPoiTierFilters(style, fuelOnly = fuelOnly)
-        lastPoiFuelOnly = fuelOnly
+    if (reduceDetail != lastPoiFuelOnly) {
+        applyPoiTierFilters(style, fuelOnly = reduceDetail)
+        lastPoiFuelOnly = reduceDetail
     }
     // Stop signs + traffic lights step aside during a search too (results are the subject; the
     // junction furniture reads as clutter behind them) — but UNLIKE the basemap POIs they stay

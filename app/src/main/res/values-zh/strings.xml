@@ -1415,4 +1415,10 @@
     <string name="offline_region_legacy">路线已保存。离线使用前请检查地图和地点数据。</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
     <string name="community_reports_stale">社区路况报告可能已过时</string>
+    <string name="drive_map_loading">正在加载地图…</string>
+    <string name="drive_map_downloaded">已下载的地图</string>
+    <string name="drive_map_no_detail">此区域没有道路详情</string>
+    <string name="drive_map_unavailable">地图不可用</string>
+    <string name="community_alert_details">打开提醒详情</string>
+    <string name="nav_recommended_lanes">推荐车道：%1$s</string>
 </resources>

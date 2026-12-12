@@ -20,4 +20,10 @@
     <string name="offline_region_legacy">Routes saved. Check the map and places before going offline.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
     <string name="community_reports_stale">Community reports may be out of date</string>
+    <string name="drive_map_loading">Loading map…</string>
+    <string name="drive_map_downloaded">Downloaded map</string>
+    <string name="drive_map_no_detail">No road detail here</string>
+    <string name="drive_map_unavailable">Map unavailable</string>
+    <string name="community_alert_details">Open alert details</string>
+    <string name="nav_recommended_lanes">Recommended lanes: %1$s</string>
 </resources>
