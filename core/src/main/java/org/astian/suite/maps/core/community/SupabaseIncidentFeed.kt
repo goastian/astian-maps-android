@@ -24,18 +24,20 @@ import kotlin.math.floor
 /** Server-authored changes to the sanitized public read model, bounded to nearby quarter-degree cells. */
 @Singleton
 class SupabaseIncidentFeed @Inject constructor(http: OkHttpClient) {
-    sealed interface Event {
-        data object Connected : Event
-        data class Changed(val incident: Incident, val removed: Boolean) : Event
-        data class Removed(val id: String) : Event
-    }
-    private val client = http.newBuilder().callTimeout(0,TimeUnit.MILLISECONDS).readTimeout(0,TimeUnit.MILLISECONDS).build()
+    private val client = http.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
 
-    fun follow(box: IncidentBox): Flow<Event> = callbackFlow {
+    fun follow(box: IncidentBox): Flow<IncidentFeedEvent> = callbackFlow {
         val topic="realtime:road-incidents-${java.util.UUID.randomUUID()}"
         val seq=AtomicInteger(1)
         val ready=CompletableDeferred<Unit>()
         val announced=java.util.concurrent.atomic.AtomicBoolean(false)
+        fun emit(event: IncidentFeedEvent) {
+            if (trySend(event).isFailure) close(IOException("Realtime consumer fell behind"))
+        }
         fun message(event: String,payload: JSONObject,ref: String=seq.incrementAndGet().toString(),name: String=topic) =
             JSONObject().put("topic",name).put("event",event).put("payload",payload).put("ref",ref).put("join_ref","1").toString()
         val changes=JSONArray()
@@ -60,17 +62,24 @@ class SupabaseIncidentFeed @Inject constructor(http: OkHttpClient) {
                             ready.complete(Unit)
                         }
                         "system" -> {
-                            if (payload.optString("status")=="ok" && payload.optString("extension")=="postgres_changes" && announced.compareAndSet(false,true)) trySend(Event.Connected)
+                            if (payload.optString("status")=="ok" && payload.optString("extension")=="postgres_changes" && announced.compareAndSet(false,true)) emit(IncidentFeedEvent.Connected)
                             else if (payload.optString("status")=="error") close(IOException("Realtime change feed unavailable"))
                         }
                         "postgres_changes" -> {
                             val data=payload.optJSONObject("data") ?: return
                             if (data.optString("type")=="DELETE") {
-                                data.optJSONObject("old_record")?.optString("id")?.takeIf { it.isNotBlank() }?.let { trySend(Event.Removed(it)) }
+                                data.optJSONObject("old_record")?.let(IncidentsClient.Companion::incidentId)
+                                    ?.let { emit(IncidentFeedEvent.Removed(it)) }
                             } else {
                                 val record=data.optJSONObject("record") ?: return
-                                val incident=record.optJSONObject("incident")?.let { IncidentsClient.parseIncident(it) } ?: return
-                                if (box.contains(incident.lat,incident.lng)) trySend(Event.Changed(incident,!record.optBoolean("active")))
+                                val row=record.optJSONObject("incident")
+                                when (record.opt("active")) {
+                                    false -> (IncidentsClient.incidentId(record) ?: row?.let(IncidentsClient.Companion::incidentId))
+                                        ?.let { emit(IncidentFeedEvent.Removed(it)) }
+                                    true -> row?.let(IncidentsClient.Companion::parseIncident)?.let { incident ->
+                                        if (box.contains(incident.lat, incident.lng)) emit(IncidentFeedEvent.Changed(incident))
+                                    }
+                                }
                             }
                         }
                         "phx_error", "phx_close" -> close(IOException("Realtime channel closed"))
@@ -87,7 +96,7 @@ class SupabaseIncidentFeed @Inject constructor(http: OkHttpClient) {
                 socket.send(message("heartbeat",JSONObject(),name="phoenix"))
             }
         }
-        val timeout=launch { delay(15_000);if (!ready.isCompleted) close(IOException("Realtime subscription timed out")) }
+        val timeout=launch { delay(15_000);if (!announced.get()) close(IOException("Realtime subscription timed out")) }
         awaitClose { timeout.cancel();heartbeat.cancel();socket.cancel() }
     }
 }

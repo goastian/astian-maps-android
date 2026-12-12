@@ -1486,4 +1486,5 @@
     <string name="offline_check_download">Prüfen und vervollständigen</string>
     <string name="offline_region_legacy">Routen gespeichert. Prüfe die Karte und die Orte, bevor du offline gehst.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">Community-Meldungen sind möglicherweise nicht aktuell</string>
 </resources>

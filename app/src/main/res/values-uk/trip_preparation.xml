@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Карти для поїздки</string>
+    <string name="offline_trip_car_action">Карти без інтернету</string>
+    <string name="offline_trip_coverage">Покриття без інтернету</string>
+    <string name="offline_trip_full">Повне покриття</string>
+    <string name="offline_trip_partial">Часткове покриття</string>
+    <string name="offline_trip_none">Немає покриття</string>
+    <string name="offline_trip_map">Дорожня карта</string>
+    <string name="offline_trip_routing">Прокладання маршруту офлайн</string>
+    <string name="offline_trip_glyphs">Позначки на карті</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Завантажити %2$s</string>
+    <string name="offline_trip_size">Потрібно приблизно %1$s вільного місця</string>
+    <string name="offline_trip_size_ready">Потрібно 0 МБ</string>
+    <string name="offline_trip_size_unknown">Розмір завантаження невідомий</string>
+    <string name="offline_trip_uncovered">Для деяких ділянок немає доступних пакетів.</string>
+    <string name="offline_trip_storage_low">Недостатньо вільного місця.</string>
+    <string name="offline_trip_continue_online">Продовжити онлайн</string>
+    <string name="offline_trip_close">Закрити</string>
+    <string name="offline_trip_download">Завантажити відсутні карти</string>
+    <string name="offline_trip_car_download">Завантажити</string>
+    <string name="offline_trip_checking">Перевіряємо покриття маршруту…</string>
+    <string name="offline_trip_downloading">Завантажуємо відсутні компоненти…</string>
+    <string name="offline_trip_download_failed">Не вдалося завантажити частину даних. Можна спробувати ще раз.</string>
+</resources>

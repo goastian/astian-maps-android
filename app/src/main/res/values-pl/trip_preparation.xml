@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Mapy trasy</string>
+    <string name="offline_trip_car_action">Mapy offline</string>
+    <string name="offline_trip_coverage">Pokrycie offline</string>
+    <string name="offline_trip_full">Pełne pokrycie</string>
+    <string name="offline_trip_partial">Częściowe pokrycie</string>
+    <string name="offline_trip_none">Brak pokrycia</string>
+    <string name="offline_trip_map">Mapa drogowa</string>
+    <string name="offline_trip_routing">Wyznaczanie trasy offline</string>
+    <string name="offline_trip_glyphs">Etykiety mapy</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Pobierz %2$s</string>
+    <string name="offline_trip_size">Potrzeba około %1$s wolnego miejsca</string>
+    <string name="offline_trip_size_ready">Potrzeba 0 MB</string>
+    <string name="offline_trip_size_unknown">Rozmiar pobierania jest nieznany</string>
+    <string name="offline_trip_uncovered">Dla niektórych odcinków nie ma dostępnego pakietu.</string>
+    <string name="offline_trip_storage_low">Za mało wolnego miejsca.</string>
+    <string name="offline_trip_continue_online">Kontynuuj online</string>
+    <string name="offline_trip_close">Zamknij</string>
+    <string name="offline_trip_download">Pobierz brakujące mapy</string>
+    <string name="offline_trip_car_download">Pobierz</string>
+    <string name="offline_trip_checking">Sprawdzanie pokrycia trasy…</string>
+    <string name="offline_trip_downloading">Pobieranie brakujących składników…</string>
+    <string name="offline_trip_download_failed">Nie udało się pobrać części danych. Możesz spróbować ponownie.</string>
+</resources>

@@ -72,7 +72,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import org.astian.suite.maps.R
 import org.astian.suite.maps.core.community.Incident
 import org.astian.suite.maps.core.community.IncidentBox
@@ -133,65 +132,23 @@ internal fun BoxScope.CommunityHost(state: MapUiState, vm: MapViewModel) {
     TopSlot(state, vm)
 }
 
-/** The area's reports while the app is in front: a list on arrival and after a move, and the
- *  stream for changes in between, reopened when the view leaves the area it covers. Reports
- *  that run out leave on their own, with or without the network. */
 @Composable
 private fun ReportsFeed(state: MapUiState, vm: MapViewModel) {
-    var center by remember { mutableStateOf<LatLng?>(null) }
     val live by androidx.compose.runtime.rememberUpdatedState(state)
-    LaunchedEffect(Unit) {
-        while (true) {
-            org.astian.suite.maps.ui.AppVisibility.foreground.first { it }
-            CommunityReports.pruneExpired()
-            val s = live
-            val here = if (s.navigating || org.astian.suite.maps.ui.DrivingMode.on.value) s.myLocation ?: vm.viewCenter() else vm.viewCenter()
-            if (here != null) {
-                center = here
-                CommunityReports.refresh(vm, here)
-            }
-            delay(5_000)
-        }
-    }
-    var followBox by remember { mutableStateOf<IncidentBox?>(null) }
-    val now = center
-    if (now != null) {
-        val inner = IncidentBox.around(now.lat, now.lng, CommunityReports.FETCH_HALF_DEG)
-        if (followBox?.contains(inner) != true) followBox = IncidentBox.around(now.lat, now.lng, CommunityReports.FETCH_HALF_DEG * 2)
-    }
-    val box = followBox ?: return
-    val foreground by org.astian.suite.maps.ui.AppVisibility.foreground.collectAsState()
-    if (!foreground) return
-    LaunchedEffect(box) {
-        while (true) {
-            try {
-                if (!vm.incidents.supportsStream) {
-                    vm.incidentFeed.follow(box).collect { event ->
-                        when (event) {
-                            org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Connected -> {
-                                CommunityReports.realtimeConnected.value = true
-                                vm.viewCenter()?.let { CommunityReports.refresh(vm,it,force=true) }
-                            }
-                            is org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Changed -> {
-                                if (event.removed) CommunityReports.remove(event.incident.id) else CommunityReports.upsert(event.incident)
-                            }
-                            is org.astian.suite.maps.core.community.SupabaseIncidentFeed.Event.Removed -> CommunityReports.remove(event.id)
-                        }
-                    }
-                } else {
-                    vm.incidents.follow(box).collect { change ->
-                        if (change.removed) CommunityReports.remove(change.incident.id) else CommunityReports.upsert(change.incident)
-                    }
-                }
-            } catch (cancelled:kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_:Exception) {
-                CommunityReports.realtimeConnected.value = false
-            } finally {
-                CommunityReports.realtimeConnected.value = false
-            }
-            delay(5_000)
-        }
+    LaunchedEffect(vm, CommunityReports.sessionVersion.longValue) {
+        CommunityReports.followReports(
+            center = {
+                val map = live
+                if (map.navigating || org.astian.suite.maps.ui.DrivingMode.on.value) {
+                    map.myLocation ?: vm.viewCenter()
+                } else vm.viewCenter() ?: map.center ?: map.myLocation
+            },
+            foreground = org.astian.suite.maps.ui.AppVisibility.foreground,
+            list = vm.incidents::list,
+            follow = { box ->
+                if (vm.incidents.supportsStream) vm.incidents.follow(box) else vm.incidentFeed.follow(box)
+            },
+        )
     }
 }
 
@@ -640,6 +597,16 @@ private fun BoxScope.TopSlot(state: MapUiState, vm: MapViewModel) {
         }
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val freshness = CommunityReports.freshness.value
+        if (freshness.stale && (freshness.lastSuccessAtMs != null || CommunityReports.items.value.isNotEmpty())) {
+            SlotCard(Modifier.fillMaxWidth()) {
+                Text(
+                    stringResource(R.string.community_reports_stale),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
         if (CommunityReports.driving.value && !state.navRoutesOpen && CommunityReports.alert.value == null &&
             sent == null && CommunityReports.operations.value.values.none { it.visible }) {
             RoadAlertStatus(state)

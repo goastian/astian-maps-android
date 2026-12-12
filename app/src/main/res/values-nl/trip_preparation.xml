@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Kaarten voor de rit</string>
+    <string name="offline_trip_car_action">Offlinekaarten</string>
+    <string name="offline_trip_coverage">Offlinedekking</string>
+    <string name="offline_trip_full">Volledige dekking</string>
+    <string name="offline_trip_partial">Gedeeltelijke dekking</string>
+    <string name="offline_trip_none">Geen dekking</string>
+    <string name="offline_trip_map">Wegenkaart</string>
+    <string name="offline_trip_routing">Offline routeberekening</string>
+    <string name="offline_trip_glyphs">Kaartlabels</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · %2$s downloaden</string>
+    <string name="offline_trip_size">Ongeveer %1$s vrije ruimte nodig</string>
+    <string name="offline_trip_size_ready">0 MB nodig</string>
+    <string name="offline_trip_size_unknown">Downloadgrootte onbekend</string>
+    <string name="offline_trip_uncovered">Voor sommige wegdelen is geen pakket beschikbaar.</string>
+    <string name="offline_trip_storage_low">Niet genoeg vrije ruimte.</string>
+    <string name="offline_trip_continue_online">Online doorgaan</string>
+    <string name="offline_trip_close">Sluiten</string>
+    <string name="offline_trip_download">Ontbrekende kaarten downloaden</string>
+    <string name="offline_trip_car_download">Downloaden</string>
+    <string name="offline_trip_checking">Dekking van de rit controleren…</string>
+    <string name="offline_trip_downloading">Ontbrekende onderdelen downloaden…</string>
+    <string name="offline_trip_download_failed">Sommige downloads zijn mislukt. Je kunt het opnieuw proberen.</string>
+</resources>

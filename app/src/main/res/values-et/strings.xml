@@ -102,4 +102,5 @@
     <string name="offline_check_download">Kontrolli ja lõpeta</string>
     <string name="offline_region_legacy">Marsruudid on salvestatud. Kontrolli kaarti ja kohti enne võrguühenduse katkestamist.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">Kogukonna teated võivad olla aegunud</string>
 </resources>

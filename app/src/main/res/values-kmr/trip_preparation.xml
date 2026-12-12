@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Nexşeyên rêwîtiyê</string>
+    <string name="offline_trip_car_action">Nexşeyên bê înternet</string>
+    <string name="offline_trip_coverage">Qada vegirtinê bê înternet</string>
+    <string name="offline_trip_full">Vegirtina temam</string>
+    <string name="offline_trip_partial">Vegirtina beşî</string>
+    <string name="offline_trip_none">Vegirtin tune</string>
+    <string name="offline_trip_map">Nexşeya rêyan</string>
+    <string name="offline_trip_routing">Hesabkirina rêyê bê înternet</string>
+    <string name="offline_trip_glyphs">Navên li ser nexşeyê</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · %2$s daxe</string>
+    <string name="offline_trip_size">Nêzîkî %1$s cihê vala pêwîst e</string>
+    <string name="offline_trip_size_ready">0 MB cih pêwîst e</string>
+    <string name="offline_trip_size_unknown">Mezinahiya daxistinê nayê zanîn</string>
+    <string name="offline_trip_uncovered">Ji bo hin beşên rêyê pakêt tune.</string>
+    <string name="offline_trip_storage_low">Cihê vala têrê nake.</string>
+    <string name="offline_trip_continue_online">Bi înternetê bidomîne</string>
+    <string name="offline_trip_close">Bigire</string>
+    <string name="offline_trip_download">Nexşeyên kêm daxe</string>
+    <string name="offline_trip_car_download">Daxe</string>
+    <string name="offline_trip_checking">Qada vegirtina rêwîtiyê tê kontrolkirin…</string>
+    <string name="offline_trip_downloading">Pêkhateyên kêm tên daxistin…</string>
+    <string name="offline_trip_download_failed">Hin daxistin bi ser neketin. Dikare dîsa biceribînî.</string>
+</resources>

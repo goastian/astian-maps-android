@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">מפות לנסיעה</string>
+    <string name="offline_trip_car_action">מפות ללא חיבור</string>
+    <string name="offline_trip_coverage">כיסוי ללא חיבור</string>
+    <string name="offline_trip_full">כיסוי מלא</string>
+    <string name="offline_trip_partial">כיסוי חלקי</string>
+    <string name="offline_trip_none">אין כיסוי</string>
+    <string name="offline_trip_map">מפת כבישים</string>
+    <string name="offline_trip_routing">חישוב מסלול ללא חיבור</string>
+    <string name="offline_trip_glyphs">תוויות במפה</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · הורדת %2$s</string>
+    <string name="offline_trip_size">נדרש שטח פנוי של כ־%1$s</string>
+    <string name="offline_trip_size_ready">לא נדרש שטח נוסף</string>
+    <string name="offline_trip_size_unknown">גודל ההורדה אינו זמין</string>
+    <string name="offline_trip_uncovered">לחלק מקטעי הדרך אין חבילה זמינה.</string>
+    <string name="offline_trip_storage_low">אין מספיק שטח פנוי.</string>
+    <string name="offline_trip_continue_online">המשך עם חיבור לאינטרנט</string>
+    <string name="offline_trip_close">סגירה</string>
+    <string name="offline_trip_download">הורדת המפות החסרות</string>
+    <string name="offline_trip_car_download">הורדה</string>
+    <string name="offline_trip_checking">מתבצעת בדיקה של הכיסוי לאורך המסלול…</string>
+    <string name="offline_trip_downloading">מתבצעת הורדה של הרכיבים החסרים…</string>
+    <string name="offline_trip_download_failed">חלק מההורדות נכשלו. אפשר לנסות שוב.</string>
+</resources>

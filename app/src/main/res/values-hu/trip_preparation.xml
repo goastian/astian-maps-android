@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Az út térképei</string>
+    <string name="offline_trip_car_action">Offline térképek</string>
+    <string name="offline_trip_coverage">Offline lefedettség</string>
+    <string name="offline_trip_full">Teljes lefedettség</string>
+    <string name="offline_trip_partial">Részleges lefedettség</string>
+    <string name="offline_trip_none">Nincs lefedettség</string>
+    <string name="offline_trip_map">Úttérkép</string>
+    <string name="offline_trip_routing">Offline útvonaltervezés</string>
+    <string name="offline_trip_glyphs">Térképfeliratok</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Letöltés: %2$s</string>
+    <string name="offline_trip_size">Kb. %1$s szabad hely szükséges</string>
+    <string name="offline_trip_size_ready">0 MB szükséges</string>
+    <string name="offline_trip_size_unknown">A letöltés mérete nem ismert</string>
+    <string name="offline_trip_uncovered">Egyes útszakaszokhoz nem érhető el csomag.</string>
+    <string name="offline_trip_storage_low">Nincs elég szabad hely.</string>
+    <string name="offline_trip_continue_online">Folytatás online</string>
+    <string name="offline_trip_close">Bezárás</string>
+    <string name="offline_trip_download">Hiányzó térképek letöltése</string>
+    <string name="offline_trip_car_download">Letöltés</string>
+    <string name="offline_trip_checking">Az út lefedettségének ellenőrzése…</string>
+    <string name="offline_trip_downloading">A hiányzó összetevők letöltése…</string>
+    <string name="offline_trip_download_failed">Néhány letöltés sikertelen. Próbáld újra.</string>
+</resources>

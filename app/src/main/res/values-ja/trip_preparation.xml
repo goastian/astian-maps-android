@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">経路の地図</string>
+    <string name="offline_trip_car_action">オフライン地図</string>
+    <string name="offline_trip_coverage">オフラインのカバー範囲</string>
+    <string name="offline_trip_full">全区間に対応</string>
+    <string name="offline_trip_partial">一部区間に対応</string>
+    <string name="offline_trip_none">対応区間なし</string>
+    <string name="offline_trip_map">道路地図</string>
+    <string name="offline_trip_routing">オフラインの経路検索</string>
+    <string name="offline_trip_glyphs">地図のラベル</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · %2$s をダウンロード</string>
+    <string name="offline_trip_size">約 %1$s の空き容量が必要です</string>
+    <string name="offline_trip_size_ready">必要な空き容量は 0 MB です</string>
+    <string name="offline_trip_size_unknown">ダウンロードサイズが不明です</string>
+    <string name="offline_trip_uncovered">一部の区間には利用可能なパッケージがありません。</string>
+    <string name="offline_trip_storage_low">空き容量が不足しています。</string>
+    <string name="offline_trip_continue_online">オンラインで続ける</string>
+    <string name="offline_trip_close">閉じる</string>
+    <string name="offline_trip_download">不足している地図をダウンロード</string>
+    <string name="offline_trip_car_download">ダウンロード</string>
+    <string name="offline_trip_checking">経路のカバー範囲を確認しています…</string>
+    <string name="offline_trip_downloading">不足しているデータをダウンロードしています…</string>
+    <string name="offline_trip_download_failed">一部のダウンロードに失敗しました。再試行できます。</string>
+</resources>

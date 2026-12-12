@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Mappe del viaggio</string>
+    <string name="offline_trip_car_action">Mappe offline</string>
+    <string name="offline_trip_coverage">Copertura offline</string>
+    <string name="offline_trip_full">Copertura completa</string>
+    <string name="offline_trip_partial">Copertura parziale</string>
+    <string name="offline_trip_none">Nessuna copertura</string>
+    <string name="offline_trip_map">Mappa stradale</string>
+    <string name="offline_trip_routing">Calcolo del percorso offline</string>
+    <string name="offline_trip_glyphs">Etichette della mappa</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Scarica %2$s</string>
+    <string name="offline_trip_size">Servono circa %1$s di spazio libero</string>
+    <string name="offline_trip_size_ready">Servono 0 MB</string>
+    <string name="offline_trip_size_unknown">Dimensione del download non disponibile</string>
+    <string name="offline_trip_uncovered">Per alcuni tratti non è disponibile alcun pacchetto.</string>
+    <string name="offline_trip_storage_low">Spazio libero insufficiente.</string>
+    <string name="offline_trip_continue_online">Continua online</string>
+    <string name="offline_trip_close">Chiudi</string>
+    <string name="offline_trip_download">Scarica le mappe mancanti</string>
+    <string name="offline_trip_car_download">Scarica</string>
+    <string name="offline_trip_checking">Verifica della copertura del viaggio…</string>
+    <string name="offline_trip_downloading">Download dei componenti mancanti…</string>
+    <string name="offline_trip_download_failed">Alcuni download non sono riusciti. Puoi riprovare.</string>
+</resources>

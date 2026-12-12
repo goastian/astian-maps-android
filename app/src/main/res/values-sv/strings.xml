@@ -1357,4 +1357,5 @@
     <string name="offline_check_download">Kontrollera och slutför</string>
     <string name="offline_region_legacy">Rutterna har sparats. Kontrollera kartan och platserna innan du kopplar från nätet.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">Rapporter från gemenskapen kan vara inaktuella</string>
 </resources>

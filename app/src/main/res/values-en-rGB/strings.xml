@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- British English: only the words that differ. Everything else falls through to the base
-     English strings. -->
+<!-- British English overrides. Android uses base English for other strings. -->
 <resources>
     <string name="cat_gas">Petrol</string>
     <string name="offline_part_routing">Routes</string>
@@ -20,4 +19,5 @@
     <string name="offline_check_download">Check and complete</string>
     <string name="offline_region_legacy">Routes saved. Check the map and places before going offline.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">Community reports may be out of date</string>
 </resources>

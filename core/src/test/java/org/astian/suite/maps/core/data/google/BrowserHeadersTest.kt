@@ -171,7 +171,7 @@ class BrowserHeadersTest {
     @Test fun `the community identifier is not a browser string`() {
         // Community services (FOSSGIS OSRM, Nominatim, Photon, Overpass) must get a contactable UA.
         assertTrue(AstianConfig.ASTIAN_UA.startsWith("AstianMaps/"))
-        assertTrue(AstianConfig.ASTIAN_UA.contains("github.com/astian-org/astian-maps"))
+        assertTrue(AstianConfig.ASTIAN_UA.endsWith("(+${org.astian.suite.maps.core.config.AstianLinks.repo()})"))
         assertTrue("must not masquerade as a browser", !AstianConfig.ASTIAN_UA.contains("Mozilla"))
     }
 

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">行程地圖</string>
+    <string name="offline_trip_car_action">離線地圖</string>
+    <string name="offline_trip_coverage">離線涵蓋範圍</string>
+    <string name="offline_trip_full">完整涵蓋</string>
+    <string name="offline_trip_partial">部分涵蓋</string>
+    <string name="offline_trip_none">未涵蓋</string>
+    <string name="offline_trip_map">道路地圖</string>
+    <string name="offline_trip_routing">離線路線規劃</string>
+    <string name="offline_trip_glyphs">地圖標籤</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · 下載 %2$s</string>
+    <string name="offline_trip_size">大約需要 %1$s 可用空間</string>
+    <string name="offline_trip_size_ready">需要 0 MB 可用空間</string>
+    <string name="offline_trip_size_unknown">無法取得下載大小</string>
+    <string name="offline_trip_uncovered">部分路段沒有可用的資料套件。</string>
+    <string name="offline_trip_storage_low">可用空間不足。</string>
+    <string name="offline_trip_continue_online">連線繼續</string>
+    <string name="offline_trip_close">關閉</string>
+    <string name="offline_trip_download">下載缺少的地圖</string>
+    <string name="offline_trip_car_download">下載</string>
+    <string name="offline_trip_checking">正在檢查行程的涵蓋範圍…</string>
+    <string name="offline_trip_downloading">正在下載缺少的資料…</string>
+    <string name="offline_trip_download_failed">部分資料下載失敗。可以重試。</string>
+</resources>

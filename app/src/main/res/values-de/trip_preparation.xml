@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Karten für die Fahrt</string>
+    <string name="offline_trip_car_action">Offline-Karten</string>
+    <string name="offline_trip_coverage">Offline-Abdeckung</string>
+    <string name="offline_trip_full">Vollständige Abdeckung</string>
+    <string name="offline_trip_partial">Teilweise Abdeckung</string>
+    <string name="offline_trip_none">Keine Abdeckung</string>
+    <string name="offline_trip_map">Straßenkarte</string>
+    <string name="offline_trip_routing">Offline-Routenberechnung</string>
+    <string name="offline_trip_glyphs">Kartenbeschriftungen</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · %2$s herunterladen</string>
+    <string name="offline_trip_size">Ca. %1$s freier Speicher erforderlich</string>
+    <string name="offline_trip_size_ready">0 MB erforderlich</string>
+    <string name="offline_trip_size_unknown">Downloadgröße nicht verfügbar</string>
+    <string name="offline_trip_uncovered">Für einige Streckenabschnitte gibt es kein Paket.</string>
+    <string name="offline_trip_storage_low">Nicht genügend freier Speicher.</string>
+    <string name="offline_trip_continue_online">Online fortfahren</string>
+    <string name="offline_trip_close">Schließen</string>
+    <string name="offline_trip_download">Fehlende Karten herunterladen</string>
+    <string name="offline_trip_car_download">Herunterladen</string>
+    <string name="offline_trip_checking">Abdeckung der Strecke wird geprüft…</string>
+    <string name="offline_trip_downloading">Fehlende Komponenten werden heruntergeladen…</string>
+    <string name="offline_trip_download_failed">Einige Downloads sind fehlgeschlagen. Du kannst es erneut versuchen.</string>
+</resources>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Hărțile călătoriei</string>
+    <string name="offline_trip_car_action">Hărți offline</string>
+    <string name="offline_trip_coverage">Acoperire offline</string>
+    <string name="offline_trip_full">Acoperire completă</string>
+    <string name="offline_trip_partial">Acoperire parțială</string>
+    <string name="offline_trip_none">Fără acoperire</string>
+    <string name="offline_trip_map">Hartă rutieră</string>
+    <string name="offline_trip_routing">Calcularea traseului offline</string>
+    <string name="offline_trip_glyphs">Etichetele hărții</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Descarcă %2$s</string>
+    <string name="offline_trip_size">Sunt necesari aproximativ %1$s de spațiu liber</string>
+    <string name="offline_trip_size_ready">Sunt necesari 0 MB</string>
+    <string name="offline_trip_size_unknown">Dimensiunea descărcării nu este disponibilă</string>
+    <string name="offline_trip_uncovered">Pentru unele segmente nu există niciun pachet.</string>
+    <string name="offline_trip_storage_low">Spațiu liber insuficient.</string>
+    <string name="offline_trip_continue_online">Continuă online</string>
+    <string name="offline_trip_close">Închide</string>
+    <string name="offline_trip_download">Descarcă hărțile lipsă</string>
+    <string name="offline_trip_car_download">Descarcă</string>
+    <string name="offline_trip_checking">Se verifică acoperirea traseului…</string>
+    <string name="offline_trip_downloading">Se descarcă componentele lipsă…</string>
+    <string name="offline_trip_download_failed">Unele descărcări au eșuat. Poți încerca din nou.</string>
+</resources>

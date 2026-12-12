@@ -1510,4 +1510,5 @@
     <string name="offline_check_download">Verifică și completează</string>
     <string name="offline_region_legacy">Rute salvate. Verifică harta și locurile înainte de a te deconecta.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">Sesizările comunității pot fi neactualizate</string>
 </resources>

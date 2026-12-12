@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">خرائط الرحلة</string>
+    <string name="offline_trip_car_action">خرائط بلا إنترنت</string>
+    <string name="offline_trip_coverage">التغطية بلا إنترنت</string>
+    <string name="offline_trip_full">تغطية كاملة</string>
+    <string name="offline_trip_partial">تغطية جزئية</string>
+    <string name="offline_trip_none">لا توجد تغطية</string>
+    <string name="offline_trip_map">خريطة الطرق</string>
+    <string name="offline_trip_routing">حساب المسار بلا إنترنت</string>
+    <string name="offline_trip_glyphs">تسميات الخريطة</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · تنزيل %2$s</string>
+    <string name="offline_trip_size">يلزم نحو %1$s من المساحة الحرة</string>
+    <string name="offline_trip_size_ready">لا يلزم توفير مساحة إضافية</string>
+    <string name="offline_trip_size_unknown">حجم التنزيل غير متاح</string>
+    <string name="offline_trip_uncovered">لا تتوفر حزم لبعض المقاطع.</string>
+    <string name="offline_trip_storage_low">لا توجد مساحة حرة كافية.</string>
+    <string name="offline_trip_continue_online">المتابعة عبر الإنترنت</string>
+    <string name="offline_trip_close">إغلاق</string>
+    <string name="offline_trip_download">تنزيل الخرائط الناقصة</string>
+    <string name="offline_trip_car_download">تنزيل</string>
+    <string name="offline_trip_checking">جارٍ التحقق من تغطية الرحلة…</string>
+    <string name="offline_trip_downloading">جارٍ تنزيل المكونات الناقصة…</string>
+    <string name="offline_trip_download_failed">تعذر بعض التنزيلات. يمكنك المحاولة مجددًا.</string>
+</resources>

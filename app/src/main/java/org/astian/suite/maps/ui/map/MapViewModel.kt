@@ -5,6 +5,8 @@ import org.astian.suite.maps.ui.place.LinkTrip
 import android.content.Context
 import org.astian.suite.maps.BuildConfig
 import org.astian.suite.maps.R
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.astian.suite.maps.core.config.CalibrationStore
@@ -523,7 +525,7 @@ class MapViewModel @Inject constructor(
     val state: StateFlow<MapUiState> = _state.asStateFlow()
 
     private var destination: LatLng? = null
-    private var mapCenter: LatLng? = null
+    private var mapCenter by androidx.compose.runtime.mutableStateOf<LatLng?>(null)
 
     /** A community report ahead, said by the drive's voice. Muted with it. */
     fun speakIncident(text: String) = voice.speak(text)

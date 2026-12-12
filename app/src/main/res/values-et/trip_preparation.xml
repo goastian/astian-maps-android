@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Sõidu kaardid</string>
+    <string name="offline_trip_car_action">Võrguühenduseta kaardid</string>
+    <string name="offline_trip_coverage">Võrguühenduseta katvus</string>
+    <string name="offline_trip_full">Täielik katvus</string>
+    <string name="offline_trip_partial">Osaline katvus</string>
+    <string name="offline_trip_none">Katvus puudub</string>
+    <string name="offline_trip_map">Teedekaart</string>
+    <string name="offline_trip_routing">Marsruudi arvutamine võrguühenduseta</string>
+    <string name="offline_trip_glyphs">Kaardisildid</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Laadi alla %2$s</string>
+    <string name="offline_trip_size">Vaja on ligikaudu %1$s vaba ruumi</string>
+    <string name="offline_trip_size_ready">Vaja on 0 MB</string>
+    <string name="offline_trip_size_unknown">Allalaadimise maht pole teada</string>
+    <string name="offline_trip_uncovered">Mõne teelõigu jaoks pole paketti saadaval.</string>
+    <string name="offline_trip_storage_low">Vaba ruumi pole piisavalt.</string>
+    <string name="offline_trip_continue_online">Jätka võrguühendusega</string>
+    <string name="offline_trip_close">Sulge</string>
+    <string name="offline_trip_download">Laadi puuduvad kaardid alla</string>
+    <string name="offline_trip_car_download">Laadi alla</string>
+    <string name="offline_trip_checking">Kontrollitakse sõidu katvust…</string>
+    <string name="offline_trip_downloading">Laaditakse alla puuduvad komponendid…</string>
+    <string name="offline_trip_download_failed">Mõni allalaadimine nurjus. Võid uuesti proovida.</string>
+</resources>

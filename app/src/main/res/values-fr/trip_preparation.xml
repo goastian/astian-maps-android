@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Cartes du trajet</string>
+    <string name="offline_trip_car_action">Cartes hors connexion</string>
+    <string name="offline_trip_coverage">Couverture hors connexion</string>
+    <string name="offline_trip_full">Couverture complète</string>
+    <string name="offline_trip_partial">Couverture partielle</string>
+    <string name="offline_trip_none">Aucune couverture</string>
+    <string name="offline_trip_map">Carte routière</string>
+    <string name="offline_trip_routing">Calcul d’itinéraire hors connexion</string>
+    <string name="offline_trip_glyphs">Libellés de la carte</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Télécharger %2$s</string>
+    <string name="offline_trip_size">Environ %1$s d’espace libre nécessaire</string>
+    <string name="offline_trip_size_ready">0 Mo nécessaires</string>
+    <string name="offline_trip_size_unknown">Taille du téléchargement indisponible</string>
+    <string name="offline_trip_uncovered">Des portions du trajet n’ont pas de carte téléchargeable.</string>
+    <string name="offline_trip_storage_low">Espace libre insuffisant.</string>
+    <string name="offline_trip_continue_online">Continuer en ligne</string>
+    <string name="offline_trip_close">Fermer</string>
+    <string name="offline_trip_download">Télécharger les cartes manquantes</string>
+    <string name="offline_trip_car_download">Télécharger</string>
+    <string name="offline_trip_checking">Vérification de la couverture du trajet…</string>
+    <string name="offline_trip_downloading">Téléchargement des éléments manquants…</string>
+    <string name="offline_trip_download_failed">Certains téléchargements ont échoué. Vous pouvez réessayer.</string>
+</resources>

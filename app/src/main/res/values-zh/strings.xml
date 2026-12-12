@@ -1414,4 +1414,5 @@
     <string name="offline_check_download">检查并补全下载</string>
     <string name="offline_region_legacy">路线已保存。离线使用前请检查地图和地点数据。</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">社区路况报告可能已过时</string>
 </resources>

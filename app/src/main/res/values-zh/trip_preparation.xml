@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">行程地图</string>
+    <string name="offline_trip_car_action">离线地图</string>
+    <string name="offline_trip_coverage">离线覆盖范围</string>
+    <string name="offline_trip_full">完全覆盖</string>
+    <string name="offline_trip_partial">部分覆盖</string>
+    <string name="offline_trip_none">未覆盖</string>
+    <string name="offline_trip_map">道路地图</string>
+    <string name="offline_trip_routing">离线路线规划</string>
+    <string name="offline_trip_glyphs">地图标注</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · 下载 %2$s</string>
+    <string name="offline_trip_size">大约需要 %1$s 可用空间</string>
+    <string name="offline_trip_size_ready">需要 0 MB 可用空间</string>
+    <string name="offline_trip_size_unknown">无法获取下载大小</string>
+    <string name="offline_trip_uncovered">部分路段没有可用的数据包。</string>
+    <string name="offline_trip_storage_low">可用空间不足。</string>
+    <string name="offline_trip_continue_online">联网继续</string>
+    <string name="offline_trip_close">关闭</string>
+    <string name="offline_trip_download">下载缺少的地图</string>
+    <string name="offline_trip_car_download">下载</string>
+    <string name="offline_trip_checking">正在检查行程的覆盖范围…</string>
+    <string name="offline_trip_downloading">正在下载缺少的数据…</string>
+    <string name="offline_trip_download_failed">部分数据下载失败。可以重试。</string>
+</resources>

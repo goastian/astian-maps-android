@@ -1507,4 +1507,5 @@
     <string name="offline_check_download">Verificar e concluir</string>
     <string name="offline_region_legacy">Percursos guardados. Verifique o mapa e os locais antes de ficar offline.</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">As ocorrências comunicadas pela comunidade podem estar desatualizadas</string>
 </resources>

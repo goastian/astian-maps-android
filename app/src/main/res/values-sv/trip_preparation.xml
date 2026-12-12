@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Kartor för resan</string>
+    <string name="offline_trip_car_action">Offlinekartor</string>
+    <string name="offline_trip_coverage">Offlinetäckning</string>
+    <string name="offline_trip_full">Full täckning</string>
+    <string name="offline_trip_partial">Delvis täckning</string>
+    <string name="offline_trip_none">Ingen täckning</string>
+    <string name="offline_trip_map">Vägkarta</string>
+    <string name="offline_trip_routing">Ruttberäkning offline</string>
+    <string name="offline_trip_glyphs">Kartetiketter</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Ladda ned %2$s</string>
+    <string name="offline_trip_size">Cirka %1$s ledigt utrymme behövs</string>
+    <string name="offline_trip_size_ready">0 MB behövs</string>
+    <string name="offline_trip_size_unknown">Nedladdningsstorleken är okänd</string>
+    <string name="offline_trip_uncovered">Vissa sträckor saknar ett tillgängligt paket.</string>
+    <string name="offline_trip_storage_low">Det finns inte tillräckligt med ledigt utrymme.</string>
+    <string name="offline_trip_continue_online">Fortsätt online</string>
+    <string name="offline_trip_close">Stäng</string>
+    <string name="offline_trip_download">Ladda ned kartor som saknas</string>
+    <string name="offline_trip_car_download">Ladda ned</string>
+    <string name="offline_trip_checking">Kontrollerar täckningen längs rutten…</string>
+    <string name="offline_trip_downloading">Laddar ned komponenter som saknas…</string>
+    <string name="offline_trip_download_failed">Vissa nedladdningar misslyckades. Du kan försöka igen.</string>
+</resources>

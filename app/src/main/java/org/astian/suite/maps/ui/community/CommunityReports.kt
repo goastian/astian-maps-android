@@ -3,15 +3,28 @@ package org.astian.suite.maps.ui.community
 import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.astian.suite.maps.R
 import org.astian.suite.maps.core.community.Incident
 import org.astian.suite.maps.core.community.IncidentApiException
 import org.astian.suite.maps.core.community.IncidentBox
+import org.astian.suite.maps.core.community.IncidentFeedEvent
+import org.astian.suite.maps.core.community.IncidentIndex
+import org.astian.suite.maps.core.community.IncidentSnapshot
 import org.astian.suite.maps.core.community.IncidentType
 import org.astian.suite.maps.core.model.LatLng
 import org.astian.suite.maps.core.model.distanceTo
@@ -44,7 +57,8 @@ object CommunityReports {
     val liveCheckedAtMs = mutableStateOf(0L)
     val liveUpdating = mutableStateOf(false)
     val liveRetryAtMs = mutableStateOf(0L)
-    val realtimeConnected = mutableStateOf(false)
+    internal val freshness = mutableStateOf(IncidentFreshness())
+    internal val sessionVersion = mutableLongStateOf(0L)
     val selected = mutableStateOf<Incident?>(null)
     val pickerOpen = mutableStateOf(false)
     val consentAsk = mutableStateOf(false)
@@ -125,12 +139,18 @@ object CommunityReports {
 
     /** Drops reports whose time ran out, so nothing stays on the map or in the alerts when the
      *  network is gone and no update arrives. */
-    fun pruneExpired(now: Long = System.currentTimeMillis()) {
+    private fun publishReports(now: Long = System.currentTimeMillis()) {
         liveItems.value = liveItems.value.filterNot { it.expired(now) }
-        val list = items.value
-        if (list.none { it.expired(now) }) return
-        items.value = list.filterNot { it.expired(now) }
-        if (selected.value?.expired(now) == true) selected.value = null
+        val list = index.active(now)
+        items.value = list
+        val current = selected.value
+        if (current != null) {
+            selected.value = if (current.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) {
+                current.takeUnless { it.expired(now) }
+            } else list.firstOrNull { it.id == current.id }
+        }
+        val showing = alert.value?.incident
+        if (showing != null && visibleItems.none { it.id == showing.id }) alert.value = null
     }
 
     /** Reports this phone sent, or joined by reporting the same thing: never asked about ahead.
@@ -164,16 +184,23 @@ object CommunityReports {
     }
 
     fun setEnabled(context: Context, on: Boolean) {
+        if (enabled.value == on) return
         enabled.value = on
+        sessionVersion.longValue++
         prefs(context).edit().putBoolean(KEY_ENABLED, on).apply()
         if (!on) {
+            activeArea?.cancel()
+            index = IncidentIndex()
             org.astian.suite.maps.web.RoadAlertCache.invalidate(context)
             liveItems.value = emptyList()
             items.value = emptyList()
             selected.value = null
             pickerOpen.value = false
+            consentAsk.value = false
             alert.value = null
-            lastFetch = null
+            lastSent.value = null
+            operations.value = emptyMap()
+            freshness.value = IncidentFreshness()
         }
     }
 
@@ -214,55 +241,73 @@ object CommunityReports {
 
     // --- network ----------------------------------------------------------------------------
 
-    private var lastFetch: Pair<LatLng, Long>? = null
-    private var revision = 0L
+    private var index = IncidentIndex()
+    private var activeArea: Job? = null
 
     fun leaveDriving() {
         driving.value = false
         liveItems.value = emptyList()
         alert.value = null
         if (selected.value?.source == org.astian.suite.maps.core.traffic.LiveRoadAlerts.SOURCE) selected.value = null
-        lastFetch = null
     }
 
-    /** A fetched area this far around the center, and refetched once the center moves past half of it. */
-    const val FETCH_HALF_DEG = 0.12
-    private const val REFETCH_MS = 60_000L
-
-    /** The reports around [center], unless a fetch for nearly the same area is recent. */
-    suspend fun refresh(vm: MapViewModel, center: LatLng, force: Boolean = false) {
-        if (!enabled.value) return
-        val last = lastFetch
-        val now = System.currentTimeMillis()
-        if (!force && last != null && now - last.second < REFETCH_MS && last.first.distanceTo(center) < 4_000.0) return
-        lastFetch = center to now
-        val before = revision
-        runCatching { vm.incidents.list(IncidentBox.around(center.lat, center.lng, FETCH_HALF_DEG)) }
-            .onSuccess { list ->
-                if (!enabled.value || lastFetch?.first != center) return@onSuccess
-                // A newer WebSocket change must not be replaced by an older HTTP snapshot.
-                if (revision != before) { lastFetch = null; return@onSuccess }
-                val kept = list.filterNot { it.expired(now) }
-                // A report sent a moment ago and not listed yet stays.
-                val mine = lastSent.value?.incident?.takeIf { s -> kept.none { it.id == s.id } && !s.expired(now) }
-                items.value = kept + listOfNotNull(mine)
-                selected.value = selected.value?.let { s -> items.value.firstOrNull { it.id == s.id } }
+    internal suspend fun followReports(
+        center: () -> LatLng?,
+        foreground: StateFlow<Boolean>,
+        list: suspend (IncidentBox) -> IncidentSnapshot,
+        follow: (IncidentBox) -> Flow<IncidentFeedEvent>,
+    ) {
+        val session = sessionVersion.longValue
+        var anchor: LatLng? = null
+        snapshotFlow { center() }.combine(foreground) { here, visible ->
+            anchor = if (!visible || here == null) null else anchor?.takeIf { stillNear(it, here) } ?: here
+            anchor
+        }.distinctUntilChanged().collectLatest { area ->
+            if (area == null || !enabled.value || session != sessionVersion.longValue) return@collectLatest
+            val job = currentCoroutineContext().job
+            activeArea = job
+            val box = reportsBox(area)
+            index.moveTo(box)
+            publishReports()
+            try {
+                refreshIncidents(
+                    list = { list(box) },
+                    follow = { follow(box) },
+                    isCurrent = {
+                        enabled.value && foreground.value && session == sessionVersion.longValue &&
+                            activeArea === job && job.isActive && stillNear(area, center(), box)
+                    },
+                    merge = { index.merge(it) },
+                    change = {
+                        when (it) {
+                            is IncidentFeedEvent.Changed -> index.upsert(it.incident)
+                            is IncidentFeedEvent.Removed -> index.remove(it.id)
+                            IncidentFeedEvent.Connected -> Unit
+                        }
+                        publishReports()
+                    },
+                    publish = {
+                        publishReports()
+                        freshness.value = if (it.lastSuccessAtMs == null && items.value.isNotEmpty()) {
+                            it.copy(stale = true)
+                        } else it
+                    },
+                )
+            } finally {
+                if (activeArea === job) {
+                    activeArea = null
+                    if (session == sessionVersion.longValue && items.value.isNotEmpty()) {
+                        freshness.value = freshness.value.copy(stale = true)
+                    }
+                }
             }
-            .onFailure { android.util.Log.w("AstianCommunity", "list failed: ${it.javaClass.simpleName} ${(it as? IncidentApiException)?.status ?: ""}") }
+        }
     }
 
-    fun upsert(incident: Incident) {
-        revision++
-        if (incident.expired()) return remove(incident.id)
-        items.value = items.value.filterNot { it.id == incident.id } + incident
-        if (selected.value?.id == incident.id) selected.value = incident
-    }
+    private fun reportsBox(center: LatLng) = IncidentBox.around(center.lat, center.lng, 0.12)
 
-    fun remove(id: String) {
-        revision++
-        items.value = items.value.filterNot { it.id == id }
-        if (selected.value?.id == id) selected.value = null
-    }
+    private fun stillNear(anchor: LatLng, center: LatLng?, box: IncidentBox = reportsBox(anchor)): Boolean =
+        center != null && box.contains(center.lat, center.lng) && anchor.distanceTo(center) < 4_000.0
 
     fun report(vm: MapViewModel, context: Context, type: IncidentType, subtype: String?, at: LatLng, heading: Float?) {
         if (vm.state.value.replaying) return
@@ -294,7 +339,11 @@ object CommunityReports {
     }
 
     private fun submit(vm: MapViewModel, context: Context, action: Action) {
-        if (operations.value[action.key]?.phase == Phase.SENDING) return
+        if (!enabled.value || operations.value[action.key]?.phase == Phase.SENDING) return
+        val session = sessionVersion.longValue
+        val area = activeArea
+        fun stillEnabled() = enabled.value && session == sessionVersion.longValue
+        fun inSameArea() = stillEnabled() && activeArea === area
         put(Operation(action, Phase.SENDING))
         vm.viewModelScope.launch {
             try {
@@ -304,14 +353,22 @@ object CommunityReports {
                             org.astian.suite.maps.core.community.IncidentRoadMatcher.resolve(action.at, action.heading?.toDouble(), action.type, action.roadRoute)
                         val created = vm.incidents.create(action.type, action.subtype, action.at.lat, action.at.lng, action.heading?.toDouble(), action.reporter, action.requestId, road)
                         rememberMine(context, created.incident.id)
-                        upsert(created.incident)
+                        if (!stillEnabled()) return@launch
+                        if (inSameArea()) {
+                            index.upsert(created.incident)
+                            publishReports()
+                        }
                         lastSent.value = Sent(created.incident, created.withdrawToken, created.merged, System.currentTimeMillis())
                         val label = context.getString(typeLabel(action.type))
                         vm.flashStatus(context.getString(if (created.merged) R.string.community_merged else R.string.community_reported, label))
                     }
                     is Action.Vote -> {
                         val result = vm.incidents.vote(action.incident.id, action.present, action.reporter)
-                        if (result.active) upsert(result.incident) else remove(action.incident.id)
+                        if (!stillEnabled()) return@launch
+                        if (inSameArea()) {
+                            if (result.active) index.upsert(result.incident) else index.remove(action.incident.id)
+                            publishReports()
+                        }
                         watch.answered(action.incident.id)
                         if (selected.value?.id == action.incident.id) selected.value = null
                         if (alert.value?.incident?.id == action.incident.id) alert.value = null
@@ -319,16 +376,21 @@ object CommunityReports {
                     }
                     is Action.Withdraw -> {
                         vm.incidents.withdraw(action.sent.incident.id, requireNotNull(action.sent.withdrawToken))
-                        remove(action.sent.incident.id)
+                        if (!stillEnabled()) return@launch
+                        if (inSameArea()) {
+                            index.remove(action.sent.incident.id)
+                            publishReports()
+                        }
                         if (lastSent.value === action.sent) lastSent.value = null
                         vm.flashStatus(context.getString(R.string.community_withdrawn))
                     }
                 }
                 put(Operation(action, Phase.CONFIRMED))
             } catch (cancelled: CancellationException) {
-                put(Operation(action, Phase.ERROR, Failure.CONNECTION))
+                if (stillEnabled()) put(Operation(action, Phase.ERROR, Failure.CONNECTION))
                 throw cancelled
             } catch (error: Exception) {
+                if (!stillEnabled()) return@launch
                 val failure = when ((error as? IncidentApiException)?.status) {
                     429 -> Failure.RATE_LIMIT
                     404 -> Failure.EXPIRED
@@ -342,7 +404,10 @@ object CommunityReports {
                         is Action.Report -> null
                     }
                     id?.let {
-                        remove(it)
+                        if (inSameArea() && action is Action.Vote) {
+                            index.remove(it)
+                            publishReports()
+                        }
                         if (alert.value?.incident?.id == it) alert.value = null
                         if (lastSent.value?.incident?.id == it) lastSent.value = null
                     }

@@ -1395,4 +1395,5 @@
     <string name="offline_check_download">確認して不足分をダウンロード</string>
     <string name="offline_region_legacy">ルートを保存しました。オフラインで使う前に地図と場所データを確認してください。</string>
     <string name="offline_component_progress">%1$s · %2$d%%</string>
+    <string name="community_reports_stale">コミュニティの報告が最新でない可能性があります</string>
 </resources>

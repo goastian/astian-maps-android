@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_trip_title">Zemljevidi poti</string>
+    <string name="offline_trip_car_action">Zemljevidi brez povezave</string>
+    <string name="offline_trip_coverage">Pokritost brez povezave</string>
+    <string name="offline_trip_full">Popolna pokritost</string>
+    <string name="offline_trip_partial">Delna pokritost</string>
+    <string name="offline_trip_none">Brez pokritosti</string>
+    <string name="offline_trip_map">Cestni zemljevid</string>
+    <string name="offline_trip_routing">Izračun poti brez povezave</string>
+    <string name="offline_trip_glyphs">Oznake na zemljevidu</string>
+    <string name="offline_trip_component">%1$s · %2$s</string>
+    <string name="offline_trip_component_regions">%1$s · Prenesi %2$s</string>
+    <string name="offline_trip_size">Potrebnega je približno %1$s prostora</string>
+    <string name="offline_trip_size_ready">Potrebnih je 0 MB</string>
+    <string name="offline_trip_size_unknown">Velikost prenosa ni znana</string>
+    <string name="offline_trip_uncovered">Za nekatere odseke ni na voljo paketa.</string>
+    <string name="offline_trip_storage_low">Ni dovolj prostega prostora.</string>
+    <string name="offline_trip_continue_online">Nadaljuj s povezavo</string>
+    <string name="offline_trip_close">Zapri</string>
+    <string name="offline_trip_download">Prenesi manjkajoče zemljevide</string>
+    <string name="offline_trip_car_download">Prenesi</string>
+    <string name="offline_trip_checking">Preverjanje pokritosti poti…</string>
+    <string name="offline_trip_downloading">Prenašanje manjkajočih sestavnih delov…</string>
+    <string name="offline_trip_download_failed">Nekateri prenosi niso uspeli. Lahko poskusiš znova.</string>
+</resources>

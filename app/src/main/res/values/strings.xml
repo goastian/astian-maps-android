@@ -1609,6 +1609,7 @@
     <string name="incident_sub_speed">Speed</string>
     <string name="incident_sub_red_light">Red light</string>
     <string name="incident_sub_mobile">Mobile</string>
+    <string name="community_reports_stale">Community reports may be out of date</string>
     <string name="community_report">Report</string>
     <string name="community_what">What\'s on the road?</string>
     <string name="community_where_now">Shared at your location, with no name or account</string>
