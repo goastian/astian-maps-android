@@ -48,10 +48,15 @@ object AstianLinks {
     const val PAINTED_ROADS = "paintedRoads"
     const val COMMUNITY_API = "communityApi"
 
+    private const val OFFLINE_ASSET_RELEASES = "https://github.com/PimpinPumpkin/Vela/releases/download"
+
     private val DEFAULTS: Map<String, String> = mapOf(
         REPO to "https://github.com/goastian/astian-maps-android",
         API to "https://api.github.com/repos/astian-org/astian-maps",
         RELEASES to "https://github.com/goastian/astian-maps-android/releases/download",
+        OBF_MANIFEST to "$OFFLINE_ASSET_RELEASES/obf-regions/obf-manifest.json",
+        BASEMAP_MANIFEST to "$OFFLINE_ASSET_RELEASES/basemap-tiles/basemap-manifest.json",
+        MAP_FONTS_PACK to "$OFFLINE_ASSET_RELEASES/map-fonts/map-fonts.zip",
         RAW to "https://raw.githubusercontent.com/astian-org/astian-maps/main",
         SITE to "https://maps.astian.org",
         // The GitHub Pages address: the map fonts, the F-Droid repository and the docs. It is not
@@ -104,13 +109,16 @@ object AstianLinks {
     fun get(key: String): String =
         overrides[key]?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
             ?: compiled[key]?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
-            ?: DERIVED[key]?.let { (base, path) -> get(base) + path }
+            ?: DERIVED[key]?.let { (base, path) ->
+                val baseUrl = get(base)
+                if (baseUrl == default(base)) DEFAULTS[key] ?: (baseUrl + path) else baseUrl + path
+            }
             ?: DEFAULTS[key]
             ?: throw IllegalArgumentException("no link named $key")
 
     /** The compiled default for [key], what the app ships with. */
     fun default(key: String): String =
-        DERIVED[key]?.let { (base, path) -> default(base) + path } ?: DEFAULTS[key] ?: throw IllegalArgumentException("no link named $key")
+        DEFAULTS[key] ?: DERIVED[key]?.let { (base, path) -> default(base) + path } ?: throw IllegalArgumentException("no link named $key")
 
     /** A bundle may set only https links, only names this build knows, and only printable ASCII:
      *  the repository link goes into a User-Agent header, which OkHttp rejects otherwise. */

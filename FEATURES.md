@@ -149,6 +149,11 @@ What Astian Maps does today, one line per feature. How each one works is in [SPE
 - Off the route, or driving against it, Astian Maps reroutes with a chime, a buzz and a banner.
 - A faster route is offered when traffic changes. "Take faster routes automatically" accepts an
   unanswered offer.
+- "Routes" shows gray alternatives directly on the navigation map. Tap a line or its time bubble
+  to change guidance; closing the view keeps the current drive running.
+- "Find optimal route" checks fresh routes from your position and takes the lowest available
+  estimated time, keeping your remaining stops and avoid preferences. Visible choices refresh
+  every minute when live rechecks are enabled. Estimates without live traffic are labeled.
 - The route line is colored by congestion. "Road behind you" keeps the driven part in gray.
 - The route line is drawn down the middle of the map's roads, where Google's own line would sit a
   lane to one side.
@@ -288,22 +293,22 @@ What Astian Maps does today, one line per feature. How each one works is in [SPE
 
 ## Community reports
 
-- Report police, a crash, a hazard, a pothole, roadworks, a closure, traffic, weather or a camera
-  from the drive's report button, in two taps at most; it lands where you were when you pressed
-  it, moved onto the road by the server. Reports appear on every phone and on the web map as they
-  are sent; the web map only shows them.
-- Undo a report for a few seconds after sending it. A report next to an active one of the same
-  type confirms it instead of repeating it.
-- Round pins in each type's color, fainter while unconfirmed; zoomed out they gather into counted
-  circles, and potholes and weather wait for street zoom. A jam paints its stretch of road amber,
-  red or dark red by level; a closure paints red and white stripes, roadworks orange and white.
-  Tap a pin or a stretch for what, where, when and when it was last confirmed, and, near it,
-  "Still there" or "Not there".
-- While driving, the report ahead is shown and said once, and 200 m before it the card asks
-  whether it is still there (whether traffic is still slow, for a jam), until a few seconds after
-  passing it. Two "Not there" in a row take a report off every map.
-- The chooser draws the first route as soon as the open router answers, and fills in the time
-  once traffic is in.
+- External road alerts appear only in driving mode or car navigation, with native map badges
+  and spoken warnings. Own driver reports and their report button are also available while
+  browsing, with changes delivered in real time. Leaving the drive hides external alerts.
+- Live external police, crashes, hazards, closures and traffic are fetched directly by the phone.
+  Own reports, confirmations and withdrawals use Supabase without involving the web app.
+- A private cache can restore real, unexpired alerts for the same area for up to 20 minutes,
+  marked as saved with the original query time. It never creates incidents or renews their expiry.
+  Provider refusals wait 1, 2, 5, then 10 minutes, or longer when requested by the provider;
+  manual refresh and app restarts respect that wait. Disabling reports deletes the cache.
+- The report button shares the chosen type, fix and heading. Repeated requests do not duplicate
+  an active report, and nearby reports of the same type merge. Selecting a category or detail
+  does not send it; Send confirms it. Undo is available after sending.
+- Own reports can be confirmed or cleared when nearby. Two consecutive cleared votes end one.
+  Expired reports leave the map even without a connection.
+- During navigation, warnings are filtered against the active route. Native colors, cards and
+  voice labels do not display the external provider's brand.
 - Settings > Navigation > "Community reports" turns the feature off.
 
 ## Privacy controls
@@ -417,3 +422,7 @@ These need a Google sign-in or a Astian Maps server, and Astian Maps has neither
 - A timeline of where you have been.
 - Live busyness. Popular times shows the typical week.
 - Syncing saved places between devices through an account.
+
+- Direct driving shortcut, road alerts enabled by default with a persistent map switch, nearest real-incident preview, reusable provider sessions and textured native badges.
+
+- Road traffic has animated direction textures, measured speed/delay when available, and short affected road segments shared with community reports; simulated trips read live data without publishing reports.

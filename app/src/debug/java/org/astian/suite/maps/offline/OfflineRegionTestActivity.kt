@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.astian.suite.maps.R
+import org.astian.suite.maps.core.model.Route
+import org.astian.suite.maps.ui.map.TripPreparationDialog
 import org.astian.suite.maps.ui.theme.AstianTheme
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -26,7 +28,7 @@ import org.maplibre.android.maps.Style
 import java.io.File
 
 class OfflineRegionTestActivity : ComponentActivity() {
-    private lateinit var mapView: MapView
+    private var mapView: MapView? = null
     private var map: MapLibreMap? = null
 
     override fun attachBaseContext(newBase: Context) {
@@ -37,8 +39,20 @@ class OfflineRegionTestActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        trip?.let { (preparation, route, start) ->
+            setContent {
+                AstianTheme(darkTheme = false) {
+                    TripPreparationDialog(route, preparation, {}, ::finish) {
+                        start()
+                        finish()
+                    }
+                }
+            }
+            return
+        }
         MapLibre.getInstance(this)
-        mapView = MapView(this)
+        val mapView = MapView(this)
+        this.mapView = mapView
         mapView.onCreate(savedInstanceState)
         val root = File(intent.getStringExtra("offline_root")!!)
         val files = object : ContextWrapper(this) { override fun getFilesDir() = root }
@@ -70,15 +84,19 @@ class OfflineRegionTestActivity : ComponentActivity() {
     }
 
     fun renderedRoads(): Int = if (map?.style?.isFullyLoaded == true) {
-        map!!.queryRenderedFeatures(RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat()), "roads").size
+        val view = checkNotNull(mapView)
+        map!!.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), "roads").size
     } else 0
 
-    override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { mapView.onPause(); super.onPause() }
-    override fun onStop() { mapView.onStop(); super.onStop() }
-    override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
-    override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
+    override fun onStart() { super.onStart(); mapView?.onStart() }
+    override fun onResume() { super.onResume(); mapView?.onResume() }
+    override fun onPause() { mapView?.onPause(); super.onPause() }
+    override fun onStop() { mapView?.onStop(); super.onStop() }
+    override fun onDestroy() { mapView?.onDestroy(); super.onDestroy() }
+    override fun onLowMemory() { super.onLowMemory(); mapView?.onLowMemory() }
 
-    companion object { @Volatile var report: RegionDownloadReport? = null }
+    companion object {
+        @Volatile var report: RegionDownloadReport? = null
+        @Volatile var trip: Triple<TripPreparation, Route, () -> Unit>? = null
+    }
 }

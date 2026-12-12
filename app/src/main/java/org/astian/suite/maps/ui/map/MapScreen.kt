@@ -999,7 +999,11 @@ fun MapScreen(
             android.widget.Toast.makeText(context, context.getString(R.string.nav_precise_toast), android.widget.Toast.LENGTH_LONG).show()
         }
     }
-    val onStartNav: () -> Unit = {
+    val onStartNav = prepareTripBeforeStart(
+        state.activeRoute?.takeUnless { it.draft || state.navigating || state.travelMode == org.astian.suite.maps.core.model.TravelMode.TRANSIT || vm.demoDriveOn() },
+        vm.tripPreparation,
+        vm::refreshTripPackages,
+    ) {
         if (!fineGranted() && !vm.demoDriveOn()) showPreciseNeeded = true else proceedStartNav()
     }
     // Name-this-drive prompt (opt-in, Settings > Diagnostics). Shown on the MAP right after a

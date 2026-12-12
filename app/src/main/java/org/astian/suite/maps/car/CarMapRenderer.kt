@@ -1,5 +1,7 @@
 package org.astian.suite.maps.car
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -21,11 +23,16 @@ import org.astian.suite.maps.core.model.Route
 import org.astian.suite.maps.core.model.bearingTo
 import org.astian.suite.maps.core.model.destinationPoint
 import org.astian.suite.maps.core.nav.NavSession
+import org.astian.suite.maps.offline.BasemapTileStore
+import org.astian.suite.maps.offline.GlyphPackStore
+import org.astian.suite.maps.ui.map.BundledLook
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng as MLLatLng
+import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshot
 import org.maplibre.android.snapshotter.MapSnapshotter
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +66,7 @@ class CarMapRenderer(
     private val locationProvider: LocationProvider,
     private val navSession: NavSession,
     private val routeEngine: RouteEngine? = null,
+    private val basemap: BasemapTileStore,
 ) : SurfaceCallback {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
@@ -70,12 +78,16 @@ class CarMapRenderer(
     private var height = 0
 
     private var snapshotter: MapSnapshotter? = null
-    private data class SnapshotStyle(val look: MapStyle, val night: Boolean, val uri: String)
+    private data class SnapshotStyle(val look: MapStyle, val night: Boolean, val uri: String, val localArchive: File?)
     private var snapshotStyle: SnapshotStyle? = null
     private var snapWidth = 0
     private var snapHeight = 0
     private var rendering = false
     private var dirty = false
+    private var localArchive: File? = null
+    private var localBasemapJob: Job? = null
+    private var lastBasemapCheck = 0L
+    private val connectivity = carContext.getSystemService(ConnectivityManager::class.java)
 
     // Camera / motion state. `puck`/`heading` are the DISPLAYED (smoothed) values the draw + camera
     // code reads; `targetPuck`/`targetHeading` are the latest GPS truth. A steady ticker glides the
@@ -470,6 +482,8 @@ class CarMapRenderer(
         collectJob = null
         tickerJob?.cancel()
         tickerJob = null
+        localBasemapJob?.cancel()
+        localBasemapJob = null
         // Session teardown: release the native snapshotter too (onSurfaceDestroyed may not fire on an
         // abnormal projection end). Safe here because stop() is session-scoped, not per-screen.
         resetSnapshotter()
@@ -502,7 +516,9 @@ class CarMapRenderer(
         resetSnapshotter()
         withSurfaceCanvas { it.drawColor(if (style.night) nightBackground else dayBackground) }
         val look = style.look
-        val patchedJson = if (look.bundled) {
+        val patchedJson = if (style.localArchive != null) {
+            offlineCarMapStyle(carContext, style.night, style.localArchive)
+        } else if (look.bundled) {
             org.astian.suite.maps.ui.map.BundledLook.json(carContext, look, style.night)
         } else if (style.uri.startsWith("file://")) {
             runCatching { java.io.File(style.uri.removePrefix("file://")).readText() }
@@ -516,8 +532,10 @@ class CarMapRenderer(
             val layers = org.json.JSONObject(json).getJSONArray("layers")
             (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
         }.getOrDefault(emptyList())
+        val styleBuilder = if (patchedJson != null) Style.Builder().fromJson(patchedJson)
+        else Style.Builder().fromUri(look.uriFor(style.night))
         val opts = MapSnapshotter.Options(width, height)
-            .let { if (patchedJson != null) it.withStyleJson(patchedJson) else it.withStyle(look.uriFor(style.night)) }
+            .withStyleBuilder(styleBuilder)
             .withPixelRatio(1.0f)
             .withLogo(false)
         themed = false
@@ -670,9 +688,11 @@ class CarMapRenderer(
     private fun requestRender() {
         val here = center ?: return
         if (surface?.isValid != true || width <= 0 || height <= 0) return
+        refreshLocalBasemap(here)
         val night = carContext.isDarkMode
-        val look = CarStyle.forMode(org.astian.suite.maps.ui.MapLook.style.value, night)
-        val style = SnapshotStyle(look, night, org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(night)))
+        val look = if (localArchive != null) MapStyle.ASTIAN
+        else CarStyle.forMode(org.astian.suite.maps.ui.MapLook.style.value, night)
+        val style = SnapshotStyle(look, night, org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(night)), localArchive)
         val snap = snapshotter?.takeIf { snapshotStyle == style && snapWidth == width && snapHeight == height }
             ?: createSnapshotter(style) ?: return
         if (rendering) { dirty = true; return }
@@ -754,6 +774,25 @@ class CarMapRenderer(
         }.onFailure {
             rendering = false
             android.util.Log.w("AstianCar", "Could not start car map snapshot", it)
+        }
+    }
+
+    private fun refreshLocalBasemap(center: LatLng) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastBasemapCheck < 1_000 || localBasemapJob?.isActive == true) return
+        lastBasemapCheck = now
+        localBasemapJob = scope.launch {
+            val archive = withContext(Dispatchers.IO) {
+                val online = connectivity?.let { manager ->
+                    manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                } == true
+                if (online || !GlyphPackStore.installed(carContext)) null
+                else basemap.installedFor(center, keepMounted = true)
+            }
+            if (localArchive != archive) {
+                localArchive = archive
+                requestRender()
+            }
         }
     }
 
@@ -1188,4 +1227,22 @@ class CarMapRenderer(
  *  removed the logo. The car renderer draws its own single-line credit instead. */
 private class QuietSnapshotter(context: android.content.Context, options: Options) : MapSnapshotter(context, options) {
     override fun addOverlay(mapSnapshot: MapSnapshot) {}
+}
+
+internal fun offlineCarMapStyle(context: android.content.Context, night: Boolean, archive: File): String? {
+    val json = BundledLook.json(context, MapStyle.ASTIAN, night) ?: return null
+    val style = org.json.JSONObject(json)
+    val sourceId = "astian-car-basemap"
+    val source = org.json.JSONObject().put("type", "vector").put("url", "pmtiles://file://${archive.absolutePath}")
+    style.put("sources", org.json.JSONObject().put(sourceId, source))
+    val layers = style.getJSONArray("layers")
+    for (index in layers.length() - 1 downTo 0) {
+        val layer = layers.getJSONObject(index)
+        when (layer.optString("source")) {
+            "openmaptiles" -> layer.put("source", sourceId)
+            "" -> Unit
+            else -> layers.remove(index)
+        }
+    }
+    return style.toString()
 }

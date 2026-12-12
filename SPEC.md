@@ -421,8 +421,8 @@ Not reachable without a key or a login. Each was probed and settled:
 - The `listentitiesreviews` RPC. It answers 404. Its template stays in calibration
   (`reviewsEndpoint`, `reviewsPb`) and nothing sends it.
 - Review "helpful" counts, which are zero for logged-out sessions.
-- EV charger detail beyond the type marker, the recently-opened badge, and live incidents
-  (Google serves binary vector tiles; Waze's feed is reCAPTCHA-gated).
+- EV charger detail beyond the type marker and the recently-opened badge. Google live incidents
+  remain unavailable through the native endpoint; the phone-local road-alert path is in 4.12.
 - A full session's review feed from a native request (3.7).
 
 ### 3.5 Shared-list import
@@ -1438,6 +1438,47 @@ Android runtime requirements, all set before any OsmAnd class loads:
   world-regions index from the working directory, which is read-only on Android.
 
 ### 4.6 The navigation loop
+
+#### Explicit alternatives during navigation
+
+- `NavRouteControls` adds Routes and Find optimal route to car navigation. They render through
+  `MapFloaters`, outside the size-limited `MapScreen` body, above the measured ETA bar and speed
+  widget and clear of the right button stack. Steps, stop editing, along-route results and PiP
+  hide them. Routes has a visible open state and Back closes it without ending guidance.
+- Routes requests up to three unique real paths from the session's latest fix to its destination,
+  through every remaining visible stop and silent via. `NavigationRouteChoices.ranked` rejects
+  drafts, invalid times or distances, truncated paths and candidates missing stops. If an avoid
+  preference is enabled, a candidate tagged `avoidNotHonored` cannot be offered or adopted.
+  Traffic-aware estimates rank before trafficless estimates; each group sorts by its own time.
+  Find optimal route explicitly adopts the first valid candidate. This is the best available
+  estimated time from the response, not a guarantee of a global optimum or independent traffic
+  measurements for every path. Existing data-source traffic calibration still applies.
+- In-drive alternatives use neutral gray fill and outline; the active route keeps its navigation
+  color and traffic bands. Time bubbles distinguish traffic-aware and trafficless estimates.
+  The current course is recognized by 24 sampled points projected within 45 m of its segments
+  and excluded from the gray layer. Tapping a gray line or bubble dispatches to `NavSession`,
+  not the preview-only route selector. Explicit choices take priority over incident pins and POIs.
+- Opening choices fits the current remaining route and alternatives north-up and flat. Guidance,
+  voice and the puck continue. Closing or adopting returns to following the car. A fresh response
+  shows the successful-query age. Loading and failed searches have native status text; failure
+  keeps current guidance and removes the unavailable alternatives.
+- Visible choices refresh every 60 seconds only while the app is foreground, the drive is not
+  paused, and live rechecks are enabled. No extra choice polling runs while hidden. An explicit
+  search still works with periodic rechecks disabled. Requests are single-flight, with a 10-second
+  minimum between searches, a 30-second fetch budget and 12 seconds to name the selected path.
+  An optimal action within that 10-second window reuses a still-valid fresh batch; a recent
+  failed check gives explicit retry feedback rather than silently ignoring the button.
+  Only the selected provisional route is named, away from the UI thread.
+- A choice batch belongs to one session generation, route geometry, remaining-stop plan and
+  avoid-preference set. Selection revalidates these after naming, rejects batches older than
+  90 seconds from request start and positions over 50 m off the chosen path, including a fork
+  already passed. Missing guidance, changed geometry or unfulfilled stops cannot replace the drive.
+  Adoption resets progress against the current fix and atomically replaces the stop marks and
+  engine route. Outstanding rechecks and reroutes are canceled and their generation invalidated.
+  The trip records `manual-alternative` or `manual-optimal` as the reason.
+- Recorded-trip replays make no live choice requests. Demo drives may inspect real provider paths
+  while simulating vehicle movement; their incident reporting and voting protections remain active.
+
 
 Each fix that reaches `NavSession.onLocation` runs in this order: project it onto the route
 (`NavEngine.update`), advance the step, recompute remaining distance and time, act on the events
@@ -2601,91 +2642,131 @@ bar.
 
 ### 4.12 Community reports
 
-Police, crashes, hazards and traffic that drivers report, shared through Astian's own API
-(`services/api` in the monorepo, `/v1/incidents`) with every phone and the web map. The switch
-is `CommunityReports.enabled` (Settings > Navigation, pref `enabled` in `astian_community`, on
-by default); off, no request is made and nothing is drawn.
+Native road alerts and explicit driver reports share the existing incident layer, cards and
+voice. `CommunityReports.enabled` (Settings > Navigation, pref `enabled` in `astian_community`,
+on by default) controls the feature. Own reports, pins and the report button are available on the browse map. External live alerts
+and warnings require `DrivingMode.on` or active navigation with `TravelMode.DRIVE`. The map has a one-tap driving shortcut above the report button. External alerts are enabled
+by default; the independent `live_enabled` preference can be switched off in the driving status
+card or Navigation settings, and persists across restarts. Disabling it keeps own reports working.
+Speed alone never activates them. Leaving driving mode removes external alerts and destroys the provider
+page; own reports continue. Walking, cycling and transit do not activate external alerts.
 
-- Types (`core/community/IncidentType`, the API's names): congestion, police, collision, hazard,
-  pothole, roadworks, closure, weather, camera. A type may carry one detail from its list
-  (`subtypes`); the API refuses a detail that is not the type's.
-- The address is `AstianLinks.communityApi()` (`COMMUNITY_API`, `https://api.maps.astian.org/v1`,
-  not yet served). A build points elsewhere with `-PcommunityApiUrl`; a phone on USB reaches a
-  workstation at `http://127.0.0.1:8000/v1` after `adb reverse tcp:8000 tcp:8000`, the one
-  cleartext host `network_security_config` allows. Requests carry `AstianConfig.ASTIAN_UA` and no
-  cookie, over the shared OkHttp client (`IncidentsClient`).
-- Each request that writes carries `reporterKey`, 18 random bytes kept in `astian_community` and
-  replaced on the first use of each UTC day. The server keeps only a salted hash, for rate limits
-  and one vote per report, and drops it with the report. `astian_community` is left out of the
-  backup rules so the key never travels.
-- In driving mode the map credit sits between the speed box and the button column
-  (`DRIVING_CREDIT_START_DP`, 92 dp), its lines centered, so a wrapped credit never runs under
-  either.
-- Fetching (`CommunityHost` from `MapFloaters`): every 5 s while the app is in front, the area
-  `FETCH_HALF_DEG` (0.12 degrees) around the view's center (the fix during a drive or driving
-  mode) is listed when it moved 4 km or a minute passed. A live stream (`IncidentsClient.follow`,
-  server-sent events) covers twice that area and reopens when the view leaves it, 5 s after a
-  dropped connection. The stream stops while the app is in the background. On the same 5 s beat
-  `CommunityReports.pruneExpired` drops reports whose `expiresAt` passed, so a report leaves the
-  map and the alerts on time with no network.
-- Reporting: the button (`ReportFab`) is the drive's own `NavFab` with the report glyph in
-  `#E8590C`, at the head of the drive's right column in a drive and in driving mode. The first
-  press shows the consent note once (`consent_v1`). The picker takes the fix and a heading when
-  it opens: the course above 2 m/s, else the course held while moving in the last 3 minutes
-  (`CommunityReports.reportHeading`, in memory only), so a report from a stopped jam still says
-  which way traffic runs. A type with no details sends at once; one with details lists them, any
-  of which sends, and sends the plain report when the ring closes after `AUTO_SEND_MS` (7 s): two
-  taps at most. A jam's levels carry their road color.
-- After sending, the slot under the search bar (under the turn card in a drive) offers Undo for
-  `UNDO_MS` (8 s); the API accepts a withdrawal for 10 minutes with the token it returned. A
-  report within 150 m (400 m for congestion) of an active one of its type, heading within 60
-  degrees when both have one, is counted as a confirmation of it instead, and says so.
-- Snapping: the server moves a new report onto its road shortly after it is made and gives a jam,
-  a closure or roadworks the stretch of road it covers (`road.line`, in the direction of travel
-  when known), then sends the change down the stream. `Incident.roadName` and `Incident.line`
-  carry them.
-- Look: every type is one flat color (`CommunityReports.color`); a jam's follows its level
-  (`jamColor`: moderate `#F59F00`, heavy `#E03131`, standstill `#A51111`, no level `#F76707`).
-  `IncidentBadge` is a circle in that color with the glyph from `res/drawable/ic_incident_<type>`
-  (generated with the web's SVGs by the monorepo's `scripts/gen-incident-icons.py`).
-- The map (`IncidentMapLayer`, from AstianMapView), three GeoJSON sources:
-  - Pins: `incidentPinBitmap` draws the badge with a white rim on a short point whose tip is the
-    spot (36 x 46 dp). Opacity 0.65 + 0.35 x confidence; better confirmed and more serious
-    reports on top. Potholes and weather (`astian-incidents-minor`) from zoom 13; every other
-    type (`astian-incidents`) clusters below zoom 11 into a counted circle, and a tap on the
-    circle zooms in two steps. Pins and circles are added last, overlap and placement ignored.
-  - Stretches, from zoom 9.5, under the first label after the last bridge layer, like the route,
-    and so over it: a white casing, the line in the jam's color (closure `#E03131`, works
-    `#F76707`), and for closures and works white dashes of one line width, the red and white
-    stripes Waze uses.
-  - A tap on a pin or a stretch opens its card before any other tap resolution, after drawing
-    mode.
-- The card says what, the detail, the road, how long ago, when it was last confirmed (else the
-  confirmations) and the distance. Within `VOTE_NEAR_M` (1.5 km) of the report, and not for
-  the phone's own reports, it offers "Not there" (outlined) and "Still there" (filled), the
-  theme's Material buttons, 52 dp tall; a jam asks "Moving now" and "Still slow". Farther away
-  it says the report can be confirmed when passing it.
-- Ahead (`AheadWatch`, fed by `AheadFeed` on every fix and once a second): in a drive, in
-  driving mode or above 3 m/s, with a course and at least 2 m/s, the nearest report within
-  `ANNOUNCE_M` (700 m) and within 35 degrees of the course (60 within 60 m), whose direction, when
-  it has one, is within 60 degrees of the course. A stretch is met at its start, or at its
-  closest point once the car is on it. Between 700 and 200 m it shows in the top slot with its
-  distance, road and age, and the drive's voice says it once. From `ASK_M` (200 m) the card asks
-  "Is it still there?" ("Still this slow?" for a jam) with the same two buttons and a bar that
-  runs down the time left; it stays while the car passes the spot and `LINGER_MS` (8 s) after
-  (naming the report without a distance once passed),
-  never longer than `ASK_MAX_MS` (40 s). An answer or a timeout ends it; a report is raised once
-  per process. A report this phone sent or joined by reporting (`CommunityReports.mine`, the
-  last 60 ids, kept in `astian_community`) is never announced or asked about.
-- Server rules (`services/api/src/astian_maps_api/incidents.py`): lifetime by type (collision 60
-  min, hazard 30, roadworks 8 h, closure 2 h, congestion 30 min, police 60, pothole 1 day,
-  weather 90 min, camera 4 h); a confirmation keeps a report at least half its lifetime ahead,
-  never past four lifetimes; a "cleared" cuts what is left to a quarter of the lifetime (half
-  once someone confirmed it); two "cleared" in a row with no confirmation between, or two
-  "cleared" outnumbering confirmations, end it; confidence is (1 + confirmations) / (2 +
-  confirmations + 1.5 x dismissals); 6 reports per 10 minutes and 40 a day per key; a type in
-  `ASTIAN_INCIDENTS_DISABLED_TYPES` is refused and hidden. Reports come from the app: the API
-  refuses `source: web`, and the web map only shows them.
+- Types (`core/community/IncidentType`): congestion, police, collision, hazard, pothole,
+  roadworks, closure, weather and camera. Each type has a finite list of accepted subtypes.
+- Own reports use `AstianLinks.communityApi()`, default
+  `https://llfjtpqnclwilkugvbqb.supabase.co/functions/v1/road-reports`. `RoadReportsConfig`
+  contains only its publishable key. `IncidentsClient` sends that key in `apikey`, never as a
+  bearer JWT. The backend validates and rate limits requests itself; own reports do not
+  require a driving-mode header.
+- `supabase/schema.sql` and `supabase/functions/road-reports` in the monorepo implement the
+  backend. The write tables have RLS, explicit client-deny policies and no client grants. Only the
+  Edge Function's runtime secret can execute the `SECURITY INVOKER` RPC. No privileged key is
+  included in the APK or repository. See `supabase/README.md` for deployment and API details.
+- A report or vote carries a random daily `reporterKey` (18 random bytes, UTC day). The backend
+  stores an HMAC, not the raw key. A daily HMAC of the gateway forwarding address limits reads
+  and writes to 90 requests per minute. Reports are limited to 6 per 10 minutes and 40 per day
+  per reporter; votes and withdrawals to 24 per 10 minutes and 160 per day. A 429 returns
+  `Retry-After`. The publishable key does not identify a driver.
+- Fetching checks every 5 seconds in the foreground and lists the area `FETCH_HALF_DEG` (0.12
+  degrees) around the fix when a minute has passed or it moved 4 km. The Supabase endpoint
+  uses an HTTP snapshot plus `SupabaseIncidentFeed`, a foreground WebSocket subscription to
+  quarter-degree cells in the sanitized `road_incidents` read model. Inserts, votes and ending
+  a report update other maps without a minute-long wait. A new subscription loads a snapshot;
+  an interrupted socket reconnects after 5 seconds. Expired reports are pruned on the 5-second
+  beat. An older HTTP snapshot cannot replace a newer WebSocket change. Legacy APIs may still
+  use `IncidentsClient.follow`.
+- External alerts use the phone's `WebRoadAlertsFetcher` and a same-origin Waze GeoRSS request
+  in `HiddenWebView`. The provider page supplies its own reCAPTCHA setup; no static site key
+  is compiled in. Each query covers 0.04 degrees of latitude either side of the fix, adjusted
+  for longitude, with a 25-second request timeout. The first request starts as soon as a fix or
+  view center is available, checked every 250 ms. Successful reads refresh after 30 seconds;
+  moving over 1 km permits a refresh after 10 seconds. Failures retry after 5, 15, 30, then
+  60 seconds after completion. HTTP 403/429 instead wait 60, 120, 300, then 600 seconds,
+  taking a longer `Retry-After` (seconds or HTTP date, bounded to seven days) when supplied.
+  Failed-request deadlines and failure counts persist locally; manual refresh, movement,
+  re-enabling and process restarts cannot bypass them. The status card shows the remaining wait.
+  Regular scheduling uses elapsed realtime; persisted deadlines use wall time. The document starts its reader
+  on page commit and keeps the same page for later queries, with a 90-second idle reap.
+  JSON parsing runs off the UI thread. The status card displays the time since the last
+  successful query; this is separate from a report's publication time.
+  It uses the current fix, with the viewed area as a fallback while waiting for location. Google-free mode, leaving the foreground, disabling road alerts or all reports
+  or leaving driving stops and destroys the session. Provider geolocation is disabled and its
+  console output is suppressed so coordinates do not enter logcat. Safe diagnostics record only
+  allowed state, HTTP status, request duration and parser exception class; no queried box or body. Its session uses the
+  device browser identity and is attached behind the native map while fetching, with input
+  and accessibility disabled. Reaping detaches and destroys it. No warm-up runs in browse
+  mode. A failed query retains unexpired incidents; own reports continue independently.
+- `RoadAlertCache` atomically stores one normalized snapshot in private `cacheDir`, excluded
+  from Auto Backup. It restores only when the current area center is inside the saved area,
+  filters incidents to the current area, rejects snapshots older than 20 minutes or future-dated
+  by over a minute, and never extends incident expiry or resets successful-query time.
+  Successful empty reads replace older snapshots. The UI marks restored data as saved.
+  Explicit opt-out invalidates in-flight writes and deletes the cache; a persisted cutoff also
+  prevents old data returning after a process interruption. No raw provider response, profile,
+  cookie or token is stored in this cache, and no external record is uploaded to Supabase.
+- `LiveRoadAlerts` maps provider police, collisions, hazards, potholes, roadworks, closures,
+  weather and traffic geometries to `Incident`, source `live`, with stable prefixed IDs and a
+  500-item cap. Unknown types, invalid coordinates, missing timestamps and timestamps more
+  than a minute in the future are discarded. Unconfirmed expiry: police 25 min, collision
+  40 min, hazard/weather/works/pothole 45 min, closure 90 min, traffic cache 20 min after a successful snapshot. A still-active jam is retained even if
+  its publication time is older; its presence in a fresh snapshot renews only the cached copy.
+  Free-flow level 0 creates no congestion; level 5 is a closure. Available jam speed, length
+  and delay are retained and displayed without estimates for missing values. Confirmations
+  extend police to 40 min, collision to 60 min, hazards to 90 min and closures to 180 min.
+  External incidents are transient and read-only; they are not uploaded to the own dataset.
+- A report can carry a short road shape. `IncidentRoadMatcher` reads the map's car roads
+  with a 1.8-second deadline, a 35 m distance gate and a 45-degree heading gate; ambiguous
+  parallel roads fall back to a matching route or a pin. It shares at most 250 m either side
+  for congestion, closures and works, and 40 m either side for point incidents, resampled to
+  at most 64 points. The full planned route stays on the phone. Supabase validates the shape,
+  preserves it across retries, includes it in sanitized real-time changes and never replaces
+  another driver's geometry on a merge. Opposite-side reports remain pins because the driver's
+  fix does not identify the opposite carriageway. Sending and voting from trip simulation are blocked.
+- Long demo traces and their replacements are prepared on the default dispatcher; the device
+  demo-speed dial is read during playback. The ahead filter first selects the nearby along-route
+  window, avoiding a full-route scan for every traffic point on a long trip.
+- Road shapes use category colors. Congestion uses yellow/amber, red and dark red by severity;
+  closures and works have static stripes. Eight cached 32x8 textures animate direction on
+  congested streets at eight paint changes a second while driving in the foreground. The
+  direction is known from the provider line or the reporter's course; reports without a known
+  direction have a static colored line. The viewport is checked once a second; zoom below 11, offscreen traffic or disabled system
+  animations stop the loop's paint changes. Geometry is prepared away from the UI thread and
+  never rebuilt for an animation frame. Own reports draw after external shapes on overlap.
+- Provider names do not appear in the alert cards, spoken warnings or navigation setting.
+  The same outlined glyphs, shaded badges, fine diagonal relief and translated labels serve
+  both sources. The driving status card exposes the road-alert switch and a compact nearest
+  real incident when no ahead warning is active, including while stopped. This preview shows
+  straight-line distance and opens the incident details; it does not trigger speech. Cached
+  results are labeled as reconnecting after failure. Ahead warnings separate type, road and
+  distance on a tonal surface with a colored edge. External incidents have
+  no own-dataset vote buttons; they use a heads-up card when the vehicle approaches them.
+- A report button opens the existing consent note and type picker. The report uses the fix
+  and a moving course, or the most recent course held within 3 minutes. The picker waits for
+  a real fix when needed. Selecting a type or detail only changes the draft; an explicit Send
+  confirms every report. There is no countdown or automatic send. Creation carries a
+  UUID `requestId`, held across retries. An active report retried with that ID returns its
+  original ID and withdrawal token. Success is shown only after the HTTP response.
+- New own reports merge within 150 m (400 m for traffic) of the same type, within 60 degrees
+  when both headings are known. Transactions serialize merges and votes. Own reports retain
+  their submitted point; road snapping is not implemented in the Supabase backend.
+- Own lifetimes: collision 60 min, hazard 30 min, roadworks 8 h, closure 2 h, congestion 30 min,
+  police 60 min, pothole 24 h, weather 90 min, camera 4 h. A confirmation renews the original
+  lifetime, capped at four lifetimes from creation. One reporter's repeated vote counts once;
+  changing it replaces the old vote. Two consecutive cleared votes end a report. A withdrawal
+  needs the original token within 10 minutes. Ended road history remains, while reporter and
+  withdrawal hashes, request IDs and individual votes are removed. Database cron cleans
+  expired identities every five minutes, and requests also perform cleanup.
+- The existing map layer keeps round, confidence-tinted pins and counted clusters below
+  zoom 11, with potholes and weather from zoom 13. Traffic geometries paint their level's
+  amber/red/dark-red stretch; closures and roadworks use their native dashed colors.
+- `AheadWatch` requires a course and at least 2 m/s within an active drive. It chooses an
+  incident within 700 m and the heading cone, with a heads-up from 700 to 200 m. Own incidents
+  offer the existing confirmation card from 200 m through passing, for at most 40 seconds,
+  with an 8-second linger. Speech is once per incident per process and respects the drive's
+  voice setting. During navigation, the filter also requires a point within 40 m of the
+  route, between 30 m behind and 1 km ahead of the projected vehicle, and a compatible heading
+  when supplied. The vehicle must be within 60 m of its route. Free driving uses the heading
+  cone without route projection. The phone's own reports are never announced.
 
 ---
 

@@ -9,18 +9,23 @@ import androidx.test.uiautomator.Until
 import android.database.sqlite.SQLiteDatabase
 import android.provider.Settings
 import android.util.Log
+import androidx.car.app.OnDoneCallback
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.astian.suite.maps.R
+import org.astian.suite.maps.car.offlineCarMapStyle
+import org.astian.suite.maps.car.screen.tripPreparationTemplate
 import org.astian.suite.maps.core.config.AstianLinks
 import org.astian.suite.maps.core.data.ObfRouteEngine
 import org.astian.suite.maps.core.data.OfflinePacks
 import org.astian.suite.maps.core.data.OfflinePoiStore
 import org.astian.suite.maps.core.model.LatLng
+import org.astian.suite.maps.core.model.Route
 import org.astian.suite.maps.core.model.TravelMode
+import org.astian.suite.maps.core.nav.NavEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -32,10 +37,18 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng as MapLatLng
+import org.maplibre.android.maps.Style
+import org.maplibre.android.snapshotter.MapSnapshotter
 
 @RunWith(AndroidJUnit4::class)
 class RegionDownloadDeviceTest {
@@ -66,6 +79,7 @@ class RegionDownloadDeviceTest {
             AstianLinks.POI_PACK_MANIFEST to server.url("/search.json"),
             AstianLinks.PLACES_MANIFEST to server.url("/places.json"),
             AstianLinks.BASEMAP_MANIFEST to server.url("/map.json"),
+            AstianLinks.OBF_MANIFEST to server.url("/routing.json"),
             AstianLinks.MAP_FONTS_PACK to server.url("/glyphs.zip"),
         )
         fun asset(name: String) = instrumentation.context.assets.open("e03/$name").use { it.readBytes() }
@@ -77,6 +91,7 @@ class RegionDownloadDeviceTest {
         server.put("/search.json", catalog("/search.zip"))
         server.put("/places.json", catalog("/places.pmtiles"))
         server.put("/map.json", catalog("/map.pmtiles"))
+        server.put("/routing.json", catalog("/routing.obf"))
         routing = ObfStore(context, http)
         search = PoiPackStore(context, http)
         places = PlacesTileStore(context, http)
@@ -86,9 +101,149 @@ class RegionDownloadDeviceTest {
 
     @After fun cleanup() {
         AstianLinks.overrides = previousLinks
+        OfflineRegionTestActivity.trip = null
         OfflinePacks.reload(emptyList())
         server.close()
         root.deleteRecursively()
+    }
+
+    @Test fun e18PhoneShowsPartialCoverageAndOffersOnlineContinuation(): Unit = runBlocking {
+        assertTrue(routing.downloadMissing(region, active = { true }))
+        val trip = TripPreparation(context, RegionCatalog(http, context), routing, maps, http)
+        val continued = AtomicBoolean(false)
+        OfflineRegionTestActivity.trip = Triple(trip, e18Route()) { continued.set(true) }
+        val intent = Intent(instrumentation.targetContext, OfflineRegionTestActivity::class.java)
+        ActivityScenario.launch<OfflineRegionTestActivity>(intent).use {
+            val device = UiDevice.getInstance(instrumentation)
+            assertTrue(device.wait(Until.hasObject(By.text("Cobertura parcial")), 10_000))
+            assertTrue(device.hasObject(By.textContains("Mapa vial")))
+            assertTrue(device.hasObject(By.textContains("Región E03")))
+            assertTrue(device.hasObject(By.textContains("Se necesitan aprox.")))
+            assertTrue(device.hasObject(By.text("Descargar faltantes")))
+            device.findObject(By.text("Continuar con conexión")).click()
+            instrumentation.waitForIdleSync()
+            assertTrue(continued.get())
+            assertEquals(0, server.count("/map.pmtiles"))
+        }
+    }
+
+    @Test fun e18CompletesOnlyMissingPartsAndRendersAndRoutesInAirplaneMode(): Unit = runBlocking {
+        server.put("/glyphs.zip", glyphsWithPunctuation())
+        val trip = TripPreparation(context, RegionCatalog(http, context), routing, maps, http)
+        val route = e18Route()
+        assertTrue(routing.downloadMissing(region, active = { true }))
+        val plan = trip.check(route)
+        assertEquals(TripCoverage.PARTIAL, plan.coverage)
+        assertTrue(plan.hasSpace)
+        assertTrue(plan.requiredBytes!! > 1_000_000)
+        assertEquals(listOf(region.name), plan.components.first().regionsToDownload)
+
+        val carStart = AtomicBoolean(false)
+        instrumentation.runOnMainSync {
+            val car = tripPreparationTemplate(context, plan, null, offlineRoute = false, {}, { carStart.set(true) })
+            assertEquals(4, car.pane.rows.size)
+            val actions = car.pane.actions
+            assertEquals(context.getString(R.string.offline_trip_continue_online), actions[0].title?.toCharSequence().toString())
+            assertFalse(actions[0].onClickDelegate!!.isParkedOnly)
+            assertTrue(actions[1].onClickDelegate!!.isParkedOnly)
+            actions[0].onClickDelegate!!.sendClick(object : OnDoneCallback {})
+        }
+        instrumentation.waitForIdleSync()
+        assertTrue(carStart.get())
+        assertTrue(trip.download(plan))
+        assertEquals(1, server.count("/routing.obf"))
+        assertEquals(1, server.count("/map.pmtiles"))
+        assertEquals(1, server.count("/glyphs.zip"))
+        assertEquals(0, server.count("/search.zip"))
+        val drive = ObfRouteEngine(File(root, "obf"))
+        val device = UiDevice.getInstance(instrumentation)
+        val airplane = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
+        val wifi = Settings.Global.getInt(context.contentResolver, "wifi_on", 0)
+        val bluetooth = Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0)
+        try {
+            device.executeShellCommand("cmd connectivity airplane-mode enable")
+            device.executeShellCommand("svc wifi disable")
+            assertEquals(1, Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
+            server.close()
+            val prepared = trip.check(route)
+            assertEquals(TripCoverage.FULL, prepared.coverage)
+            assertEquals(0L, prepared.requiredBytes)
+            assertFalse(prepared.hasDownloads)
+            val offline = drive.route(route.polyline.first(), route.polyline.last(), TravelMode.DRIVE, maxMs = 20_000).first()
+            assertTrue(NavEngine.startPrompts(offline, imperial = false).isNotEmpty())
+            assertEquals(TripCoverage.FULL, trip.check(offline).coverage)
+            captureScreen(RegionDownloadReport(region.id, region.name), "e18-phone-airplane.png", renderMap = true)
+            assertOfflineCarSnapshot()
+            Log.i("E18", "AIRPLANE_OK: route with ${offline.polyline.size} points, offline guidance and both map surfaces")
+        } finally {
+            if (airplane == 0) device.executeShellCommand("cmd connectivity airplane-mode disable")
+            if (wifi > 0) device.executeShellCommand("svc wifi enable")
+            if (bluetooth == 1 && Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0) == 0) {
+                device.executeShellCommand("cmd bluetooth_manager enable")
+            }
+        }
+    }
+
+    @Test fun e18ChecksBetweenVerticesAndReportsUnpublishedSections(): Unit = runBlocking {
+        assertTrue(routing.downloadMissing(region, active = { true }))
+        val route = Route(
+            listOf(LatLng(43.7384, 7.4246), LatLng(43.780, 7.490), LatLng(43.740, 7.426)),
+            emptyList(), 10_000.0, 600.0, null,
+        )
+        server.put("/map.json", catalog("/map.pmtiles", BasemapTileStore.WORLD_ID))
+        val trip = TripPreparation(context, RegionCatalog(http, context), routing, maps, http)
+        val plan = trip.check(route)
+        assertEquals(TripCoverage.NONE, plan.components.first().coverage)
+        assertTrue(plan.components[0].hasUncoveredSegments)
+        assertEquals(TripCoverage.PARTIAL, plan.components[1].coverage)
+        assertTrue(plan.components[1].hasUncoveredSegments)
+        assertTrue(plan.maps.isEmpty())
+        assertTrue(plan.routing.isEmpty())
+        val sameEnds = listOf(LatLng(0.0, -0.02), LatLng(0.0, 0.02))
+        assertEquals(TripCoverage.PARTIAL, findTripGaps(sameEnds) { kotlin.math.abs(it.lng) > 0.003 }.coverage)
+    }
+
+    private fun e18Route() =
+        Route(listOf(LatLng(43.73687, 7.42147), LatLng(43.73976, 7.42675)), emptyList(), 650.0, 80.0, null)
+
+    private fun glyphsWithPunctuation(): ByteArray = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            for (asset in listOf("e03/glyphs.zip", "e18/glyphs-punctuation.zip")) {
+                ZipInputStream(instrumentation.context.assets.open(asset)).use { input ->
+                    while (true) {
+                        val entry = input.nextEntry ?: break
+                        zip.putNextEntry(ZipEntry(entry.name))
+                        input.copyTo(zip)
+                        zip.closeEntry()
+                    }
+                }
+            }
+        }
+    }.toByteArray()
+
+    private fun assertOfflineCarSnapshot() {
+        val archive = checkNotNull(maps.installedFor(LatLng(43.7384, 7.4246), keepMounted = true))
+        val completed = CompletableFuture<org.maplibre.android.snapshotter.MapSnapshot>()
+        var renderer: MapSnapshotter? = null
+        instrumentation.runOnMainSync {
+            MapLibre.getInstance(context)
+            LocalBasemapTiles.installIntoMapLibre()
+            val style = checkNotNull(offlineCarMapStyle(context, false, archive))
+            val options = MapSnapshotter.Options(640, 400)
+                .withStyleBuilder(Style.Builder().fromJson(style))
+                .withCameraPosition(CameraPosition.Builder().target(MapLatLng(43.7384, 7.4246)).zoom(15.0).build())
+                .withLogo(false)
+            renderer = MapSnapshotter(context, options)
+            renderer!!.start({ completed.complete(it) }, { completed.completeExceptionally(AssertionError(it)) })
+        }
+        try {
+            val snapshot = completed.get(30, TimeUnit.SECONDS)
+            val colors = mutableSetOf<Int>()
+            for (x in 80..560 step 4) for (y in 30..340 step 4) colors += snapshot.bitmap.getPixel(x, y)
+            assertTrue("Android Auto's map style must render local vector detail, colors=${colors.size}", colors.size > 30)
+        } finally {
+            instrumentation.runOnMainSync { renderer?.cancel() }
+        }
     }
 
     @Test fun inaccessibleCatalogNeverReportsReady(): Unit = runBlocking {

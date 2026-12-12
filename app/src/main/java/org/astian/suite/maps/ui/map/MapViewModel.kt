@@ -500,6 +500,7 @@ class MapViewModel @Inject constructor(
     private val tripStore: org.astian.suite.maps.replay.TripStore,
     private val regionCatalog: org.astian.suite.maps.offline.RegionCatalog,
     private val regionDownloader: org.astian.suite.maps.offline.RegionDownloader,
+    internal val tripPreparation: org.astian.suite.maps.offline.TripPreparation,
     private val poiPackStore: org.astian.suite.maps.offline.PoiPackStore,
     private val obfStore: org.astian.suite.maps.offline.ObfStore,
     private val overlayStore: org.astian.suite.maps.offline.OverlayTileStore,
@@ -7326,6 +7327,13 @@ class MapViewModel @Inject constructor(
             return
         }
         nav.startNav()
+    }
+
+    internal fun refreshTripPackages() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update { it.copy(routingInstalledIds = obfStore.installedIds()) }
+        }
+        refreshBasemapArchive()
     }
     fun stopNav() = nav.stopNav()
     fun onNavPanned() = nav.onNavPanned()

@@ -26,6 +26,7 @@ import org.astian.suite.maps.core.model.LatLng
 import org.astian.suite.maps.core.model.Route
 import org.astian.suite.maps.core.model.TravelMode
 import org.astian.suite.maps.service.NavigationService
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Route preview for a chosen destination: fetches routes via [org.astian.suite.maps.core.data.MapDataSource],
@@ -87,10 +88,22 @@ class RoutePreviewCarScreen(
         list.setOnSelectedListener { idx -> selected = idx; showSelected(deps.mapRenderer(carContext)) }
         list.setSelectedIndex(selected.coerceIn(0, shown.lastIndex))
         builder.setItemList(list.build())
+        builder.setActionStrip(
+            ActionStrip.Builder().addAction(
+                Action.Builder()
+                    .setTitle(carContext.getString(org.astian.suite.maps.R.string.offline_trip_car_action))
+                    .setOnClickListener {
+                        routes.getOrNull(selected)?.let { picked ->
+                            screenManager.push(TripPreparationCarScreen(carContext, deps.tripPreparation, picked) { startNav(picked) })
+                        }
+                    }
+                    .build(),
+            ).build(),
+        )
         builder.setNavigateAction(
             Action.Builder()
                 .setTitle(carContext.getString(org.astian.suite.maps.R.string.car_go))
-                .setOnClickListener { startNav() }
+                .setOnClickListener { routes.getOrNull(selected)?.let(::startNav) }
                 .build(),
         )
         // Map controls: zoom in on part of the route, then the overview button frames the whole
@@ -169,10 +182,12 @@ class RoutePreviewCarScreen(
         }
     }
 
-    private fun startNav() {
+    private var startJob: Job? = null
+
+    private fun startNav(picked: Route) {
         val from = origin ?: deps.locationProvider.lastKnown() ?: return
-        val picked = routes.getOrNull(selected) ?: routes.firstOrNull() ?: return
-        lifecycleScope.launch {
+        if (startJob?.isActive == true || deps.navSession.state.value.navigating) return
+        startJob = lifecycleScope.launch {
             val named = if (picked.provisional) {
                 runCatching { deps.mapDataSource.nameRoute(picked, from, dest, TravelMode.DRIVE) }.getOrDefault(picked)
             } else picked

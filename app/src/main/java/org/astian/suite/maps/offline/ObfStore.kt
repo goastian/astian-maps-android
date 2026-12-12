@@ -3,6 +3,8 @@ package org.astian.suite.maps.offline
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,6 +45,7 @@ class ObfStore @Inject constructor(
     }
     private val indexFile: File get() = File(root, "index.json")
     private val indexLock = Any()
+    private val downloadMutex = Mutex()
 
     // Region files are hundreds of MB - the shared client's 12 s scrape cap would abort the body
     // mid-read, silently (the standing large-download rule).
@@ -54,6 +57,9 @@ class ObfStore @Inject constructor(
     fun installedIds(): Set<String> =
         readIndex().keys.filter { File(root, "$it.obf").let { f -> f.exists() && f.length() > 0 } }.toSet()
 
+    fun installedRegions(): Map<String, DoubleArray> =
+        readIndex().filterKeys { File(root, "$it.obf").isFile }
+
     fun verified(id: String): Boolean = id in installedIds() && validObf(File(root, "$id.obf"))
 
     private fun validObf(file: File): Boolean = org.astian.suite.maps.core.data.ObfFileVerifier.verified(file)
@@ -61,11 +67,24 @@ class ObfStore @Inject constructor(
     /** Download [region]'s obf to `obf/<id>.obf` and register it. 0..100 progress. [active]
      *  false mid-stream aborts quietly (the cancel button's hook, same contract as
      *  the old graph download). */
-    suspend fun download(region: RoutingRegion, active: () -> Boolean = { true }, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
+    suspend fun download(region: RoutingRegion, active: () -> Boolean = { true }, onProgress: (Int) -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            downloadMutex.withLock { active() && transfer(region, active, onProgress) }
+        }
+
+    suspend fun downloadMissing(region: RoutingRegion, active: () -> Boolean, onProgress: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
+        downloadMutex.withLock {
+            active() && (verified(region.id) || transfer(region, active, onProgress).also { ok ->
+                if (ok) runCatching { writeRev(region.id, region.rev) }
+            })
+        }
+    }
+
+    private fun transfer(region: RoutingRegion, active: () -> Boolean, onProgress: (Int) -> Unit): Boolean {
         root.mkdirs()
         val dest = File(root, "${region.id}.obf")
         val tmp = File(root, "${region.id}.obf.tmp")
-        runCatching {
+        return runCatching {
             tmp.delete()
             downloadHttp.newCall(Request.Builder().url(region.url).build()).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")

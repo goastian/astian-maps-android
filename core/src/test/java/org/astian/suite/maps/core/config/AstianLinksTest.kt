@@ -13,7 +13,10 @@ class AstianLinksTest {
     }
 
     @Test fun `defaults derive the files from their bases`() {
-        assertEquals("https://github.com/goastian/astian-maps-android/releases/download/obf-regions/obf-manifest.json", AstianLinks.obfManifest())
+        val assets = "https://github.com/PimpinPumpkin/Vela/releases/download"
+        assertEquals("$assets/obf-regions/obf-manifest.json", AstianLinks.obfManifest())
+        assertEquals("$assets/basemap-tiles/basemap-manifest.json", AstianLinks.basemapManifest())
+        assertEquals("$assets/map-fonts/map-fonts.zip", AstianLinks.mapFontsPack())
         assertEquals("https://raw.githubusercontent.com/astian-org/astian-maps/main/calibration.json", AstianLinks.calibration())
         assertEquals(AstianLinks.calibration() + ".sig", AstianLinks.calibrationSig())
         assertEquals("https://maps.astian.org/calibration.json", AstianLinks.calibrationMirror())

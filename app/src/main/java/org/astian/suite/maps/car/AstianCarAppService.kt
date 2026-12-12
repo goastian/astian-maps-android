@@ -44,6 +44,8 @@ class AstianCarAppService : CarAppService() {
     @Inject lateinit var offlineAddresses: org.astian.suite.maps.core.data.OfflineAddressStore
     @Inject lateinit var poiPacks: org.astian.suite.maps.offline.PoiPackStore
     @Inject lateinit var http: okhttp3.OkHttpClient
+    @Inject lateinit var tripPreparation: org.astian.suite.maps.offline.TripPreparation
+    @Inject lateinit var basemapStore: org.astian.suite.maps.offline.BasemapTileStore
 
     // Allow ANY Android Auto / AAOS host to connect. Astian Maps is sideloaded (never on Play) and must
     // "just work" on whatever head unit / DHU a user plugs into — the
@@ -77,7 +79,7 @@ class AstianCarAppService : CarAppService() {
         // with the phone UI never opened has to open them itself for offline car search.
         Thread { runCatching { poiPacks.registerPacks() } }.start()
         return AstianCarSession(
-        CarDeps(navSession, locationProvider, mapDataSource, recentPlaces, savedPlaces, shortcuts, voiceGuide, routeEngine, offlinePois, offlineAddresses, http),
+        CarDeps(navSession, locationProvider, mapDataSource, recentPlaces, savedPlaces, shortcuts, voiceGuide, routeEngine, offlinePois, offlineAddresses, http, tripPreparation, basemapStore),
         )
     }
 }

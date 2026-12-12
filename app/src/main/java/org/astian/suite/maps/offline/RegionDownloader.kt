@@ -51,8 +51,7 @@ class RegionDownloader @Inject constructor(
         part(OfflinePart.ROUTING) {
             if (routing.verified(region.id)) OfflineComponentResult(OfflineDownloadState.INSTALLED, listOf(region.id))
             else {
-                val ok = routing.download(region, active) { onProgress(OfflinePart.ROUTING, it) }
-                if (ok) routing.writeRev(region.id, region.rev)
+                val ok = routing.downloadMissing(region, active) { onProgress(OfflinePart.ROUTING, it) }
                 transferResult(ok, active, listOf(region.id))
             }
         }

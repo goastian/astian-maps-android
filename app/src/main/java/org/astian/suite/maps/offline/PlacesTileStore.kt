@@ -42,6 +42,8 @@ class BasemapTileStore @Inject constructor(
     @ApplicationContext context: Context,
     http: OkHttpClient,
 ) : PmtilesRegionStore(context, http, "basemap") {
+    fun installedRegions(): Map<String, DoubleArray> = readIndexPublic()
+
     /** The archive to draw [center] from: the smallest installed one whose box covers the point AND
      *  that actually holds a tile there, else the smallest covering one, else null.
      *
@@ -388,6 +390,7 @@ abstract class PmtilesRegionStore(
      *  leaves the region as it was (the Update button used to delete first, 2026-09-22). */
     suspend fun download(region: Region, replace: Boolean = false, active: () -> Boolean = { true }, onProgress: (Int) -> Unit): Boolean = withContext(Dispatchers.IO) {
         downloadMutex.withLock {
+            if (!active()) return@withLock false
             if (!replace && verified(region.id)) { onProgress(100); return@withLock true }
             root.mkdirs()
             val file = fileFor(region.id)
