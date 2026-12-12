@@ -24,8 +24,12 @@ import org.astian.suite.maps.core.model.bearingTo
 import org.astian.suite.maps.core.model.destinationPoint
 import org.astian.suite.maps.core.nav.NavSession
 import org.astian.suite.maps.offline.BasemapTileStore
+import org.astian.suite.maps.offline.CorridorTiles
+import org.astian.suite.maps.offline.PmtilesReader
 import org.astian.suite.maps.offline.GlyphPackStore
+import org.astian.suite.maps.offline.localBasemapStyle
 import org.astian.suite.maps.ui.map.BundledLook
+import org.astian.suite.maps.ui.map.additionalRegions
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng as MLLatLng
@@ -78,15 +82,16 @@ class CarMapRenderer(
     private var height = 0
 
     private var snapshotter: MapSnapshotter? = null
-    private data class SnapshotStyle(val look: MapStyle, val night: Boolean, val uri: String, val localArchive: File?)
+    private data class SnapshotStyle(val look: MapStyle, val night: Boolean, val uri: String, val localArchives: List<File>)
     private var snapshotStyle: SnapshotStyle? = null
     private var snapWidth = 0
     private var snapHeight = 0
     private var rendering = false
     private var dirty = false
-    private var localArchive: File? = null
+    private var localArchives: List<File> = emptyList()
     private var localBasemapJob: Job? = null
     private var lastBasemapCheck = 0L
+    private var visibleTile: Triple<Int, Int, Int>? = null
     private val connectivity = carContext.getSystemService(ConnectivityManager::class.java)
 
     // Camera / motion state. `puck`/`heading` are the DISPLAYED (smoothed) values the draw + camera
@@ -495,6 +500,7 @@ class CarMapRenderer(
         // lockCanvas on the new one fails and the map stands still.
         val old = surface
         surface = container.surface
+        if (old !== surface) hasFrame = false
         if (old != null && old !== surface) runCatching { old.release() }
         lockFailed = false
         width = container.width
@@ -514,10 +520,12 @@ class CarMapRenderer(
 
     private fun createSnapshotter(style: SnapshotStyle): MapSnapshotter? {
         resetSnapshotter()
-        withSurfaceCanvas { it.drawColor(if (style.night) nightBackground else dayBackground) }
+        CorridorTiles.visibleWork()
+        // Leave the last map, route and puck on the surface until the next style produces a frame.
+        if (!hasFrame) withSurfaceCanvas { it.drawColor(if (style.night) nightBackground else dayBackground) }
         val look = style.look
-        val patchedJson = if (style.localArchive != null) {
-            offlineCarMapStyle(carContext, style.night, style.localArchive)
+        val patchedJson = if (style.localArchives.isNotEmpty()) {
+            offlineCarMapStyle(carContext, style.night, style.localArchives)
         } else if (look.bundled) {
             org.astian.suite.maps.ui.map.BundledLook.json(carContext, look, style.night)
         } else if (style.uri.startsWith("file://")) {
@@ -550,6 +558,7 @@ class CarMapRenderer(
     override fun onSurfaceDestroyed(container: SurfaceContainer) {
         runCatching { surface?.release() }
         surface = null
+        hasFrame = false
         resetSnapshotter()
     }
 
@@ -673,12 +682,17 @@ class CarMapRenderer(
     }
 
     private var styleLayerIds: List<String> = emptyList()
+    private var regionalStyles: List<org.astian.suite.maps.ui.map.StyleLayers> = emptyList()
+    private var hasFrame = false
 
     private fun applyTheme(s: MapSnapshotter, style: SnapshotStyle) {
         val host = org.astian.suite.maps.ui.map.SnapshotterHost(s, styleLayerIds)
         runCatching {
-            if (style.look.painted) org.astian.suite.maps.ui.map.applyMapTheme(host, dark = style.night)
-            else org.astian.suite.maps.ui.map.applyLookTheme(host, dark = style.night)
+            regionalStyles = if (style.localArchives.size > 1) host.additionalRegions() else emptyList()
+            (listOf(host) + regionalStyles).forEach {
+                if (style.look.painted) org.astian.suite.maps.ui.map.applyMapTheme(it, dark = style.night)
+                else org.astian.suite.maps.ui.map.applyLookTheme(it, dark = style.night)
+            }
         }.onFailure {
             android.util.Log.w("AstianCar", "Could not apply car map palette (dark=${style.night})", it)
         }
@@ -690,9 +704,9 @@ class CarMapRenderer(
         if (surface?.isValid != true || width <= 0 || height <= 0) return
         refreshLocalBasemap(here)
         val night = carContext.isDarkMode
-        val look = if (localArchive != null) MapStyle.ASTIAN
+        val look = if (localArchives.isNotEmpty()) MapStyle.ASTIAN
         else CarStyle.forMode(org.astian.suite.maps.ui.MapLook.style.value, night)
-        val style = SnapshotStyle(look, night, org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(night)), localArchive)
+        val style = SnapshotStyle(look, night, org.astian.suite.maps.ui.map.MapFonts.effective(look.uriFor(night)), localArchives)
         val snap = snapshotter?.takeIf { snapshotStyle == style && snapWidth == width && snapHeight == height }
             ?: createSnapshotter(style) ?: return
         if (rendering) { dirty = true; return }
@@ -735,6 +749,13 @@ class CarMapRenderer(
             .tilt(tilt)
             .padding((2f * wantX - width).coerceAtLeast(0f).toDouble(), 0.0, (width - 2f * wantX).coerceAtLeast(0f).toDouble(), 0.0)
             .build()
+        val tileZoom = zoom.toInt().coerceIn(0, BasemapTileStore.FULL_MAP_ZOOM)
+        val (tileX, tileY) = PmtilesReader.tileOf(target.lat, target.lng, tileZoom)
+        val tile = Triple(tileZoom, tileX, tileY)
+        if (tile != visibleTile) {
+            visibleTile = tile
+            CorridorTiles.visibleWork()
+        }
         // The ground this camera can draw, kept with the snapshot it takes: a tilted camera has
         // ground behind it, and the overlays must not project a point from there.
         val clip = FrontClip(target.lat, target.lng, bearingUsed, CarFraming.behindLimitPx(tilt, height.toDouble()) * mpp)
@@ -759,6 +780,7 @@ class CarMapRenderer(
                     applyTheme(snap, style)
                 } else {
                     draw(result, bearingUsed, clip, style.night)
+                    hasFrame = true
                 }
                 if (firstFrame || dirty) {
                     dirty = false
@@ -782,15 +804,19 @@ class CarMapRenderer(
         if (now - lastBasemapCheck < 1_000 || localBasemapJob?.isActive == true) return
         lastBasemapCheck = now
         localBasemapJob = scope.launch {
-            val archive = withContext(Dispatchers.IO) {
+            val archives = withContext(Dispatchers.IO) {
                 val online = connectivity?.let { manager ->
                     manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 } == true
-                if (online || !GlyphPackStore.installed(carContext)) null
-                else basemap.installedFor(center, keepMounted = true)
+                if (online || !GlyphPackStore.installed(carContext)) emptyList()
+                else {
+                    val drive = navSession.state.value.takeIf { it.navigating && !it.arrived }?.route
+                    drive?.let { basemap.installedAlong(it.polyline) }?.takeIf { it.size > 1 }
+                        ?: listOfNotNull(basemap.installedFor(center, keepMounted = true))
+                }
             }
-            if (localArchive != archive) {
-                localArchive = archive
+            if (localArchives != archives) {
+                localArchives = archives
                 requestRender()
             }
         }
@@ -816,7 +842,10 @@ class CarMapRenderer(
         }
         if (nav != fuelOnlyShown) {
             fuelOnlyShown = nav
-            runCatching { org.astian.suite.maps.ui.map.applyPoiTierFilters(org.astian.suite.maps.ui.map.SnapshotterHost(s, styleLayerIds), fuelOnly = nav) }
+            runCatching {
+                org.astian.suite.maps.ui.map.applyPoiTierFilters(org.astian.suite.maps.ui.map.SnapshotterHost(s, styleLayerIds), fuelOnly = nav)
+                regionalStyles.forEach { org.astian.suite.maps.ui.map.applyPoiTierFilters(it, fuelOnly = nav) }
+            }
         }
     }
 
@@ -1229,20 +1258,7 @@ private class QuietSnapshotter(context: android.content.Context, options: Option
     override fun addOverlay(mapSnapshot: MapSnapshot) {}
 }
 
-internal fun offlineCarMapStyle(context: android.content.Context, night: Boolean, archive: File): String? {
+internal fun offlineCarMapStyle(context: android.content.Context, night: Boolean, archives: List<File>): String? {
     val json = BundledLook.json(context, MapStyle.ASTIAN, night) ?: return null
-    val style = org.json.JSONObject(json)
-    val sourceId = "astian-car-basemap"
-    val source = org.json.JSONObject().put("type", "vector").put("url", "pmtiles://file://${archive.absolutePath}")
-    style.put("sources", org.json.JSONObject().put(sourceId, source))
-    val layers = style.getJSONArray("layers")
-    for (index in layers.length() - 1 downTo 0) {
-        val layer = layers.getJSONObject(index)
-        when (layer.optString("source")) {
-            "openmaptiles" -> layer.put("source", sourceId)
-            "" -> Unit
-            else -> layers.remove(index)
-        }
-    }
-    return style.toString()
+    return localBasemapStyle(context, json, archives.map { "pmtiles://file://${it.absolutePath}" }, removeOtherSources = true)
 }

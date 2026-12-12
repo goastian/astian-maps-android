@@ -934,6 +934,7 @@ fun AstianMapView(
     navTapPlaces: Boolean = false, // drive nav: show the divert-worthy places and let a tap offer one as a stop
     placesOverlays: List<String> = emptyList(),   // pmtiles:// URIs of the open-data places layer (Overture), file:// or streamed
     basemapArchive: String? = null,               // pmtiles://file:// of an installed offline basemap covering the view; swaps the style's tile source
+    basemapDriveArchives: List<String> = emptyList(),
     onOpenPlaceTap: (org.astian.suite.maps.core.model.Place) -> Unit = {}, // a tapped open-places feature, seeded from its tile attributes
     onRoadLimitKmh: (Double?) -> Unit = {}, // reports the maxspeed (km/h) read from the overlay under the puck, or null
     speedOverlayOn: Boolean = false, // only query the overlay while it can matter (driving / navigating)
@@ -4679,6 +4680,11 @@ fun AstianMapView(
                 }.getOrDefault("") == "true"
                 // Always on, a counter per frame: the trip recorder's map frame rate (MapPerf).
                 mv.addOnDidFinishRenderingFrameListener { fully, _, _ -> MapPerf.mapFrame(fully) }
+                mv.addOnTileActionListener { action, _, _, _, _, _, _ ->
+                    if (action == org.maplibre.android.tile.TileOperation.RequestedFromNetwork ||
+                        action == org.maplibre.android.tile.TileOperation.RequestedFromCache
+                    ) org.astian.suite.maps.offline.CorridorTiles.visibleWork()
+                }
                 if (fpsProbeOn) {
                     var frames = 0
                     var since = android.os.SystemClock.elapsedRealtime()
@@ -5210,7 +5216,8 @@ fun AstianMapView(
         // (issue #344), so a size/color change reloads to re-register it.
         // The offline basemap rides the key: entering or leaving an installed region reloads the
         // style with its tile source pointed at the local archive (or back at OpenFreeMap).
-        val styleKey = "$styleUri|dark=$darkTheme|amoled=$amoled|pal=${org.astian.suite.maps.ui.MapColors.current()}|sat=$satelliteOn|puck=${org.astian.suite.maps.ui.PuckStyle.key()}|hn=${org.astian.suite.maps.ui.HouseNumbers.level.value}|names=${org.astian.suite.maps.ui.MapNames.mode.value}|base=${basemapArchive ?: ""}"
+        val basemapKey = basemapDriveArchives.takeIf { it.isNotEmpty() } ?: listOfNotNull(basemapArchive)
+        val styleKey = "$styleUri|dark=$darkTheme|amoled=$amoled|pal=${org.astian.suite.maps.ui.MapColors.current()}|sat=$satelliteOn|puck=${org.astian.suite.maps.ui.PuckStyle.key()}|hn=${org.astian.suite.maps.ui.HouseNumbers.level.value}|names=${org.astian.suite.maps.ui.MapNames.mode.value}|base=$basemapKey"
         if (appliedStyleKey != styleKey) {
             appliedStyleKey = styleKey
             // An installed offline basemap wins over every style source: the remote Liberty URL
@@ -5231,7 +5238,9 @@ fun AstianMapView(
             // the Liberty asset stands in for a look with no cache and is painted as the Astian Maps look.
             val painted = offline?.painted ?: look.painted
             val builder = if (offline != null) {
-                Style.Builder().fromJson(withLocalBasemap(context, offline.json, basemapArchive))
+                val json = if (basemapDriveArchives.isEmpty()) withLocalBasemap(context, offline.json, basemapArchive)
+                else org.astian.suite.maps.offline.localBasemapStyle(context, offline.json, basemapDriveArchives)
+                Style.Builder().fromJson(json)
             } else if (styleUri.startsWith("asset://")) {
                 // Bundled style JSON (Liberty re-pointed at Roboto glyphs). Its
                 // tile/sprite/glyph URLs are absolute, so it still loads keyless.
@@ -5258,7 +5267,7 @@ fun AstianMapView(
             styleRef = null
             map.setStyle(builder) { style ->
                 styleRef = style
-                if (basemapArchive != null) {
+                if (basemapArchive != null && basemapDriveArchives.isEmpty()) {
                     // The local source goes in AFTER the style has loaded and the layers using it
                     // are re-attached, the order the places archives use; a source declared in the
                     // JSON or handed to Style.Builder never got past the z0 tile (device 2026-09-14).
@@ -5307,6 +5316,11 @@ fun AstianMapView(
                     !applyKeylessTheme -> tuneMapTiler(style, darkTheme)
                     painted -> applyMapTheme(StyleHost(style), darkTheme, amoled)
                     else -> applyLookTheme(StyleHost(style), darkTheme)
+                }
+                if (basemapDriveArchives.isNotEmpty()) {
+                    StyleHost(style).additionalRegions().forEach { region ->
+                        if (painted) applyMapTheme(region, darkTheme, amoled) else applyLookTheme(region, darkTheme)
+                    }
                 }
                 if (satelliteOn) applySatelliteLabels(style)
                 emphasizeShields(context, style)
@@ -6784,7 +6798,13 @@ private const val NAV_XLABEL_MIN_CLEAR_M = 26.0 // below this the bubble would s
  *  stations - the one POI class worth glancing at mid-drive (user 2026-07-17); everything else
  *  is clutter over the route. applyData flips the filter with navMode (identity-gated by
  *  lastPoiFuelOnly); ensureLayers seeds the browse form on every style load. */
-private fun applyPoiTierFilters(style: Style, fuelOnly: Boolean) = applyPoiTierFilters(StyleHost(style), fuelOnly)
+private fun applyPoiTierFilters(style: Style, fuelOnly: Boolean) {
+    val host = StyleHost(style)
+    applyPoiTierFilters(host, fuelOnly)
+    if (style.getSource(org.astian.suite.maps.offline.regionalId(LOCAL_BASEMAP_SRC, 1)) != null) {
+        host.additionalRegions().forEach { applyPoiTierFilters(it, fuelOnly) }
+    }
+}
 
 /** The basemap's place icon tiers: vegetation left out, and only fuel during a drive. Takes the
  *  style through [StyleLayers] so the car map runs the same filters. */

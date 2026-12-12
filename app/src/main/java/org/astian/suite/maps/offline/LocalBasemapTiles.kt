@@ -1,11 +1,16 @@
 package org.astian.suite.maps.offline
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 
 /**
  * Online, the map's basemap tiles come from a DOWNLOADED region file wherever one covers the tile,
@@ -76,24 +81,62 @@ object LocalBasemapTiles : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val req = chain.request()
-        val list = archives
-        if (list.isEmpty()) return chain.proceed(req)
-        val m = TILE_URL.find(req.url.toString()) ?: return chain.proceed(req)
-        val z = m.groupValues[1].toInt(); val x = m.groupValues[2].toInt(); val y = m.groupValues[3].toInt()
-        val bytes = tile(list, z, x, y) ?: return chain.proceed(req)
-        served++
-        if (served == 1L || served % 50 == 0L) android.util.Log.i("AstianLocalTiles", "basemap tiles from downloaded files: $served")
-        return Response.Builder()
-            .request(req)
-            .protocol(Protocol.HTTP_1_1)
-            .code(200)
-            .message("OK")
-            .header("Content-Type", "application/x-protobuf")
-            .body(bytes.toResponseBody("application/x-protobuf".toMediaType()))
-            .build()
+        CorridorTiles.beginVisible(req.url)
+        var handedOff = false
+        try {
+            val local = TILE_URL.find(req.url.toString())?.let {
+                tile(archives, it.groupValues[1].toInt(), it.groupValues[2].toInt(), it.groupValues[3].toInt())
+            }
+            if (local != null) {
+                served++
+                if (served == 1L || served % 50 == 0L) android.util.Log.i("AstianLocalTiles", "basemap tiles from downloaded files: $served")
+            }
+            val bytes = local ?: CorridorTiles.tile(req.url)
+            if (bytes == null) {
+                val response = chain.proceed(req)
+                val body = response.body ?: return response
+                val tracked = response.newBuilder().body(VisibleTileBody(body)).build()
+                handedOff = true
+                return tracked
+            }
+            return Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Content-Type", "application/x-protobuf")
+                .body(bytes.toResponseBody("application/x-protobuf".toMediaType()))
+                .build()
+        } finally {
+            if (!handedOff) CorridorTiles.endVisible()
+        }
+    }
+
+    private class VisibleTileBody(private val body: ResponseBody) : ResponseBody() {
+        private val completed = AtomicBoolean()
+        private fun finish() { if (completed.compareAndSet(false, true)) CorridorTiles.endVisible() }
+        private val tracked = object : ForwardingSource(body.source()) {
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                try {
+                    return super.read(sink, byteCount).also { if (it == -1L) finish() }
+                } catch (error: java.io.IOException) {
+                    finish()
+                    throw error
+                }
+            }
+
+            override fun close() {
+                try { super.close() } finally { finish() }
+            }
+        }.buffer()
+
+        override fun source() = tracked
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
     }
 
     private fun tile(list: List<Archive>, z: Int, x: Int, y: Int): ByteArray? {
+        if (list.isEmpty()) return null
         val key = "$z/$x/$y"
         val id = synchronized(coveredCache) {
             if (coveredCache.containsKey(key)) coveredCache[key]

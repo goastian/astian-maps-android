@@ -44,6 +44,19 @@ class BasemapTileStore @Inject constructor(
 ) : PmtilesRegionStore(context, http, "basemap") {
     fun installedRegions(): Map<String, DoubleArray> = readIndexPublic()
 
+    private data class DriveArchives(
+        val line: List<LatLng>,
+        val inventory: Map<String, File>,
+        val files: List<File>,
+    )
+
+    private var driveArchives: DriveArchives? = null
+
+    @Synchronized internal fun installedAlong(line: List<LatLng>, inventory: Map<String, File> = installed()): List<File> {
+        driveArchives?.let { if (line == it.line && inventory == it.inventory) return it.files }
+        return routeArchiveFiles(line, inventory, installedRegions()).also { driveArchives = DriveArchives(line, inventory, it) }
+    }
+
     /** The archive to draw [center] from: the smallest installed one whose box covers the point AND
      *  that actually holds a tile there, else the smallest covering one, else null.
      *

@@ -260,18 +260,24 @@ Aceptación: perder GPS antes de giro, parada o destino no confirma eventos solo
 
 Primera publicación: comprobación previa y descarga de faltantes.
 
-- [ ] Calcular cobertura del recorrido para mapa vial, routing y glifos; ofrecer completar paquetes antes de salir.
-- [ ] Mostrar componentes y espacio necesario, diferenciando cobertura total de parcial. Mantener disponible un viaje online si la persona decide continuar.
+- [x] Calcular cobertura del recorrido para mapa vial, routing y glifos; ofrecer completar paquetes antes de salir.
+- [x] Mostrar componentes y espacio necesario, diferenciando cobertura total de parcial. Mantener disponible un viaje online si la persona decide continuar.
 
 Aceptación de la primera: un trayecto marcado como preparado puede dibujarse y navegarse en modo avión con sus componentes necesarios; una región ausente se identifica antes del viaje.
 
+Verificación en el Pixel 6 con API 34. Las pruebas `e18*` de `RegionDownloadDeviceTest` comprueban los tramos intermedios, la descarga selectiva y la opción de continuar con conexión. Con el servidor cerrado y el modo avión activo, calculan una ruta de conducción con el OBF de Mónaco y dibujan el mapa local con MapLibre y el renderizador que usa Android Auto. En Auto, la descarga usa una acción reservada para el vehículo estacionado. Las pantallas instrumentadas se habilitan con `-PplayStore=false`. La prueba de Auto usa un host simulado.
+
 Segunda publicación: continuidad y anticipación acotada.
 
-- [ ] Mantener una fuente estable al cruzar archivos regionales y preservar ruta/flecha durante la transición.
-- [ ] Precargar un corredor por delante con presupuesto explícito de bytes, RAM, concurrencia y política de datos; priorizar siempre el mapa visible.
-- [ ] Cancelar trabajo del trayecto anterior al recalcular y conservar los mecanismos locales existentes.
+- [x] Mantener una fuente estable al cruzar archivos regionales y preservar ruta/flecha durante la transición.
+- [x] Precargar un corredor por delante con presupuesto explícito de bytes, RAM, concurrencia y política de datos; priorizar siempre el mapa visible.
+- [x] Cancelar trabajo del trayecto anterior al recalcular y conservar los mecanismos locales existentes.
 
 Aceptación de la segunda: cruzar dos regiones descargadas en modo avión no vacía el mapa ni reconstruye estilos repetidamente; no se supera el presupuesto; recalcular detiene solicitudes obsoletas. No descargar automáticamente un recorrido completo ilimitado. Evidencia: **H13**.
+
+El corredor avanza en bloques de 1 km y prepara hasta 16 teselas dentro de la ventana de 2 a 12 km por delante del bloque, en los niveles de zoom 13 y 14. Por viaje, limita las lecturas anticipadas locales a 4 MiB y reserva hasta 4 MiB de carga útil para la red, con un máximo de 128 KiB por solicitud y 2 MiB de caché de teselas en RAM. Una sola operación de precarga puede estar en curso. El mapa visible tiene prioridad y la red se usa únicamente con una conexión validada y no medida. Recalcular cancela las solicitudes anteriores y conserva el presupuesto ya consumido.
+
+Verificación H13 en el Pixel 6 con API 34. La prueba cruza de oeste a este y de vuelta en modo avión con dos PMTiles de la red vial de Mónaco. Comprueba carreteras de ambos archivos en el límite, ruta y flecha visibles en el teléfono, y un único estilo durante el cruce. El mapa que usa Android Auto también dibuja carreteras de cada archivo con el mismo renderizador. `DrivePrefetchDeviceTest` comprueba el límite de bytes, el tamaño de la caché, la prioridad de la vista y la cancelación de una solicitud todavía activa cuando empieza un recálculo. Pasaron las 28 pruebas instrumentadas de paquetes regionales, precarga y modo diurno y nocturno de Android Auto con host simulado.
 
 ### E19. Guardar reportes durante cortes breves de conexión
 

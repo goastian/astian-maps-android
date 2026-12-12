@@ -10,6 +10,7 @@ import org.astian.suite.maps.core.model.TravelMode
 import org.astian.suite.maps.core.model.distanceTo
 import org.astian.suite.maps.core.voice.VoiceGuide
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -81,6 +82,8 @@ class NavSession @Inject constructor(
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+    private val _recalculating = MutableStateFlow(false)
+    val recalculating: StateFlow<Boolean> = _recalculating.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var destination: LatLng? = null
@@ -405,7 +408,7 @@ class NavSession @Inject constructor(
         // calls it stuck and starts over.
         rerouteStartedMs = SystemClock.elapsedRealtime()
         rerouteDeadlineMs = REROUTE_FETCH_TIMEOUT_MS
-        rerouteJob = scope.launch {
+        val pendingReroute = scope.launch(start = CoroutineStart.LAZY) {
             val r = runCatching { dataSource.directions(loc, dest, mode, newRemaining.map { it.location }, avoidTolls = RoutingPrefs.avoidTolls, avoidHighways = RoutingPrefs.avoidHighways, avoidFerries = RoutingPrefs.avoidFerries) }
                 .getOrNull()?.let { driveable(it, loc, dest) }?.takeIf { it.reaches(dest) }
             if (gen != sessionGen) return@launch
@@ -443,6 +446,7 @@ class NavSession @Inject constructor(
                 )
             }
         }
+        startReroute(pendingReroute)
     }
 
     fun onLocation(loc: LatLng, imperial: Boolean = false, speedMps: Double? = null, accuracyM: Double? = null, bearingDeg: Double? = null) {
@@ -1131,7 +1135,7 @@ class NavSession @Inject constructor(
         if (!attempt.urgent) {
             note("reroute escalating to the full ladder after $rerouteFailStreak failed attempts")
         }
-        rerouteJob = scope.launch {
+        val pendingReroute = scope.launch(start = CoroutineStart.LAZY) {
             // A reroute that doesn't actually reach the destination is a bad result — keep guiding on the
             // current route rather than swapping to a truncated/wrong one. (Guard unchanged: the route still
             // ends at the same final dest even with waypoints in between.)
@@ -1264,6 +1268,18 @@ class NavSession @Inject constructor(
                 }
             }
         }
+        startReroute(pendingReroute)
+    }
+
+    @Synchronized private fun startReroute(job: Job) {
+        rerouteJob = job
+        _recalculating.value = true
+        job.invokeOnCompletion {
+            synchronized(this) {
+                if (rerouteJob === job) _recalculating.value = false
+            }
+        }
+        job.start()
     }
 
     /**

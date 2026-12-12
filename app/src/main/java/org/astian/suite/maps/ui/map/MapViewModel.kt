@@ -432,6 +432,7 @@ data class MapUiState(
     // The installed offline basemap archive covering the view (pmtiles://file://...), or null: the
     // map swaps its tile source to it, so a downloaded region draws with no signal.
     val basemapArchive: String? = null,
+    val basemapDriveArchives: List<String> = emptyList(),
     // Installed region data with a newer bake published: region id -> which pieces ("routing",
     // "places", "map"). The place pack's own rev check stays as it was (poiPackRegions).
     val regionUpdates: Map<String, List<String>> = emptyMap(),
@@ -8840,7 +8841,7 @@ class MapViewModel @Inject constructor(
                 }
                 (routeEngine as? org.astian.suite.maps.core.data.ObfRouteEngine)?.shutdown()
                 org.astian.suite.maps.core.data.OfflinePacks.reload(emptyList())
-                _state.update { it.copy(placesOverlays = emptyList(), basemapArchive = null, buildingOverlays = emptyList(), addressOverlays = emptyList()) }
+                _state.update { it.copy(placesOverlays = emptyList(), basemapArchive = null, basemapDriveArchives = emptyList(), buildingOverlays = emptyList(), addressOverlays = emptyList()) }
                 delay(600) // let the map drop its archive sources
                 ok = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     loc.move(from, to, active = { !regionCancel.get() }) { pct ->
@@ -8926,7 +8927,7 @@ class MapViewModel @Inject constructor(
             _state.update {
                 it.copy(
                     routingInstalledIds = obfStore.installedIds(), poiPackInstalledIds = poiPackStore.installedIds(), cellsInstalled = emptyList(),
-                    placesOverlays = emptyList(), basemapArchive = null, buildingOverlays = emptyList(), addressOverlays = emptyList(),
+                    placesOverlays = emptyList(), basemapArchive = null, basemapDriveArchives = emptyList(), buildingOverlays = emptyList(), addressOverlays = emptyList(),
                     regionDownloads = emptyMap(),
                 )
             }
@@ -9351,11 +9352,19 @@ class MapViewModel @Inject constructor(
     private var lastBasemapSwapMs = 0L
     private var glyphRefreshTried = false // one stale-glyph-pack refresh attempt per run
 
+    init {
+        viewModelScope.launch {
+            navSession.state.map { state -> state.route?.polyline?.takeIf { state.navigating && !state.arrived } }
+                .distinctUntilChanged().collect { refreshBasemapArchive() }
+        }
+    }
+
     private suspend fun pickBasemapArchive(center: LatLng?) {
         // Keep the online tile hook's list of downloaded files current (cheap, and this runs after
         // every download, delete and camera settle).
+        val installed = basemapStore.installed()
         org.astian.suite.maps.offline.LocalBasemapTiles.refresh(
-            basemapStore.installed(), org.astian.suite.maps.offline.BasemapTileStore.WORLD_ID, org.astian.suite.maps.offline.BasemapTileStore.FULL_MAP_ZOOM,
+            installed, org.astian.suite.maps.offline.BasemapTileStore.WORLD_ID, org.astian.suite.maps.offline.BasemapTileStore.FULL_MAP_ZOOM,
         )
         val mountedNow = _state.value.basemapArchive?.removePrefix("pmtiles://file://")?.let { java.io.File(it) }
         val corners = viewport?.let { v -> listOf(LatLng(v[0], v[1]), LatLng(v[0], v[3]), LatLng(v[2], v[1]), LatLng(v[2], v[3])) }.orEmpty()
@@ -9368,11 +9377,15 @@ class MapViewModel @Inject constructor(
         // gray, the whole state downloaded).
         val validated = isValidated()
         val cantStream = _state.value.offline || !validated
+        val drive = navSession.state.value.takeIf { cantStream && it.navigating && !it.arrived }?.route
+        val driveFiles = drive?.let { basemapStore.installedAlong(it.polyline, installed) }.orEmpty()
+        val driveArchives = if (driveFiles.size > 1) driveFiles.map { "pmtiles://file://${it.absolutePath}" } else emptyList()
         // ONLINE THE MAP STREAMS (user 2026-10-02): mounting a downloaded archive online swapped the
         // whole style in and out at every edge of the downloaded data, a full reload and a visible
         // flicker each time (zooming far out from inside a region did it twice). A downloaded map
         // is for when streaming cannot work.
-        val file = if (!cantStream) null else basemapStore.installedFor(center, mountedNow, corners, keepMounted = true)
+        val file = if (!cantStream) null else driveFiles.firstOrNull()?.takeIf { driveFiles.size > 1 }
+            ?: basemapStore.installedFor(center, mountedNow, corners, keepMounted = true)
         // A SHALLOW archive (baked a zoom level short because the full bake would pass GitHub's
         // 2 GiB asset limit) draws as a blurred version of the same map once you are past its
         // depth, so a download made the map worse than streaming (issue #552). Online, the streamed
@@ -9382,7 +9395,7 @@ class MapViewModel @Inject constructor(
         val usable = file?.takeUnless { shallow && !cantStream }
         if (shallow) android.util.Log.i("AstianBasemap", "installed basemap is shallow (max zoom < ${org.astian.suite.maps.offline.BasemapTileStore.FULL_MAP_ZOOM}); using it only offline")
         val uri = usable?.let { "pmtiles://file://${it.absolutePath}" }
-        if (uri != _state.value.basemapArchive) {
+        if (uri != _state.value.basemapArchive || driveArchives != _state.value.basemapDriveArchives) {
             // Swapping the source re-points every basemap layer, which re-tiles and re-lays out the
             // whole map: a visible freeze. At the edge of a downloaded region the honest answer
             // genuinely changes as the view crosses the data, so without a floor on how often that
@@ -9397,7 +9410,8 @@ class MapViewModel @Inject constructor(
                 "(offline=${_state.value.offline} validated=$validated shallow=$shallow glyphs=$fonts)"
             android.util.Log.i("AstianBasemap", why)
             diag.record("basemap", why) // so a Diagnostics export says why a map went gray
-            _state.update { it.copy(basemapArchive = uri) }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _state.update { it.copy(basemapArchive = uri, basemapDriveArchives = driveArchives) }
             // An archive without the glyph pack (an interrupted first download) heals itself the
             // next time there is a connection: labels need the pack, and without it the tiles
             // with labels never complete offline.

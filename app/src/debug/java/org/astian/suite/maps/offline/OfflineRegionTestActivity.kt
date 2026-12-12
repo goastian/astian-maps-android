@@ -30,6 +30,8 @@ import java.io.File
 class OfflineRegionTestActivity : ComponentActivity() {
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
+    var loadedStyles = 0
+        private set
 
     override fun attachBaseContext(newBase: Context) {
         val config = android.content.res.Configuration(newBase.resources.configuration)
@@ -56,6 +58,7 @@ class OfflineRegionTestActivity : ComponentActivity() {
         mapView.onCreate(savedInstanceState)
         val root = File(intent.getStringExtra("offline_root")!!)
         val files = object : ContextWrapper(this) { override fun getFilesDir() = root }
+        val driveArchives = intent.getStringArrayListExtra("drive_archives").orEmpty()
         val archive = File(root, "basemap/e03.pmtiles")
         val json = JSONObject("""{"version":8,"sources":{},"layers":[{"id":"background","type":"background","paint":{"background-color":"#e9efee"}}]}""")
         if (archive.isFile) {
@@ -68,7 +71,8 @@ class OfflineRegionTestActivity : ComponentActivity() {
         mapView.getMapAsync { ready ->
             map = ready
             ready.cameraPosition = CameraPosition.Builder().target(LatLng(43.7384, 7.4246)).zoom(14.0).build()
-            ready.setStyle(Style.Builder().fromJson(json.toString()))
+            val mapJson = if (driveArchives.isEmpty()) json.toString() else driveStyle(files, driveArchives)
+            ready.setStyle(Style.Builder().fromJson(mapJson)) { loadedStyles++ }
         }
         setContent {
             AstianTheme(darkTheme = false) {
@@ -87,6 +91,39 @@ class OfflineRegionTestActivity : ComponentActivity() {
         val view = checkNotNull(mapView)
         map!!.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), "roads").size
     } else 0
+
+    fun moveDriveCamera(longitude: Double) {
+        val current = map ?: return
+        val location = org.maplibre.geojson.Point.fromLngLat(longitude, 43.7384)
+        current.style?.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>("puck")?.setGeoJson(location)
+        current.cameraPosition = CameraPosition.Builder().target(LatLng(43.7384, longitude)).zoom(16.5).build()
+    }
+
+    fun renderedDriveLayers(): List<Int> {
+        val current = map ?: return emptyList()
+        if (loadedStyles == 0) return emptyList()
+        val view = checkNotNull(mapView)
+        val viewport = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        return listOf("roads", regionalId("roads", 1), "guide", "arrow").map { layer ->
+            current.queryRenderedFeatures(viewport, layer).size
+        }
+    }
+
+    private fun driveStyle(context: Context, archives: List<String>): String {
+        val json = """
+            {"version":8,"sources":{
+              "openmaptiles":{"type":"vector","url":"https://tiles.openfreemap.org/planet"},
+              "route":{"type":"geojson","data":{"type":"LineString","coordinates":[[7.416,43.7384],[7.437,43.7384]]}},
+              "puck":{"type":"geojson","data":{"type":"Point","coordinates":[7.416,43.7384]}}
+            },"layers":[
+              {"id":"background","type":"background","paint":{"background-color":"#e9efee"}},
+              {"id":"roads","type":"line","source":"openmaptiles","source-layer":"transportation","paint":{"line-color":"#42685c","line-width":3}},
+              {"id":"guide","type":"line","source":"route","paint":{"line-color":"#1a73e8","line-width":5}},
+              {"id":"arrow","type":"circle","source":"puck","paint":{"circle-color":"#1a73e8","circle-radius":7}}
+            ]}
+        """.trimIndent()
+        return localBasemapStyle(context, json, archives)
+    }
 
     override fun onStart() { super.onStart(); mapView?.onStart() }
     override fun onResume() { super.onResume(); mapView?.onResume() }

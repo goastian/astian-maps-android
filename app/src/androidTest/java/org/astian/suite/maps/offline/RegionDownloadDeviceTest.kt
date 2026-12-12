@@ -35,6 +35,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CompletableFuture
@@ -221,6 +223,156 @@ class RegionDownloadDeviceTest {
         }
     }.toByteArray()
 
+    @Test fun h13CrossesTwoRealArchivesWithOneStyleInAirplaneMode(): Unit = runBlocking {
+        server.put("/glyphs.zip", glyphsWithPunctuation())
+        GlyphPackStore.ensureSprite(context)
+        assertTrue(GlyphPackStore.ensureInstalled(context, http))
+        val source = File(root, "monaco.pmtiles").apply { writeBytes(server.body("/map.pmtiles")) }
+        val west = LatLng(43.7384, 7.416)
+        val east = LatLng(43.7384, 7.437)
+        val seam = 7.4267578125
+        listOf(Triple("west", west, 7.40478515625 to seam), Triple("east", east, seam to 7.44873046875)).forEach { (id, point, box) ->
+            val path = "/$id.pmtiles"
+            server.put(path, splitArchive(source, point, box.first, box.second))
+            assertTrue(maps.download(PmtilesRegionStore.Region(id, id, server.url(path), 1.0, 43.72, box.first, 43.76, box.second)) {})
+        }
+        val mapLine = listOf(west, east)
+        val archives = maps.installedAlong(mapLine)
+        assertEquals(setOf("west.pmtiles", "east.pmtiles"), archives.map { it.name }.toSet())
+        assertEquals(archives, maps.installedAlong(mapLine.reversed()))
+        val device = UiDevice.getInstance(instrumentation)
+        val airplane = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0)
+        val wifi = Settings.Global.getInt(context.contentResolver, "wifi_on", 0)
+        val bluetooth = Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0)
+        try {
+            device.executeShellCommand("cmd connectivity airplane-mode enable")
+            device.executeShellCommand("svc wifi disable")
+            assertEquals(1, Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0))
+            server.close()
+            val (warmX, warmY) = PmtilesReader.tileOf(west.lat, west.lng, 14)
+            val localBudget = CorridorBudget()
+            assertTrue(PmtilesReader.warmTile(source, 14, warmX, warmY, localBudget::reserve))
+            assertTrue(localBudget.spent in 128..CORRIDOR_TRIP_BYTES)
+            assertFalse(PmtilesReader.warmTile(source, 14, warmX, warmY, CorridorBudget(127)::reserve))
+            val intent = Intent(instrumentation.targetContext, OfflineRegionTestActivity::class.java)
+                .putExtra("offline_root", root.path)
+                .putStringArrayListExtra("drive_archives", ArrayList(archives.map { "pmtiles://file://${it.path}" }))
+            ActivityScenario.launch<OfflineRegionTestActivity>(intent).use { scenario ->
+                val initialDeadline = android.os.SystemClock.elapsedRealtime() + 10_000
+                var loaded = false
+                while (!loaded && android.os.SystemClock.elapsedRealtime() < initialDeadline) {
+                    scenario.onActivity { loaded = it.loadedStyles == 1 }
+                    if (!loaded) android.os.SystemClock.sleep(70)
+                }
+                assertTrue("Expected one local style to load", loaded)
+                val westIndex = archives.indexOfFirst { it.nameWithoutExtension == "west" }
+                val eastIndex = 1 - westIndex
+                val probes = listOf(west to westIndex, LatLng(west.lat, seam) to -1, east to eastIndex, west to westIndex)
+                for ((point, mappedIndex) in probes) {
+                    scenario.onActivity { it.moveDriveCamera(point.lng) }
+                    val deadline = android.os.SystemClock.elapsedRealtime() + 12_000
+                    var features = emptyList<Int>()
+                    while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                        scenario.onActivity {
+                            features = it.renderedDriveLayers()
+                            assertTrue("Unexpected style reload at ${point.lng}", it.loadedStyles <= 1)
+                        }
+                        if (hasDriveLayers(features, mappedIndex)) break
+                        android.os.SystemClock.sleep(70)
+                    }
+                    assertTrue("Roads, route and arrow must draw at ${point.lng}: $features", hasDriveLayers(features, mappedIndex))
+                }
+                scenario.onActivity { assertEquals(1, it.loadedStyles) }
+            }
+            val carEast = LatLng(43.7468, 7.432)
+            assertOfflineCarCrossing(archives, listOf(west, LatLng(43.742, seam), carEast, west))
+            Log.i("H13", "AIRPLANE_CROSSING_OK: west, border, east, west; one style; roads, route and puck")
+        } finally {
+            if (airplane == 0) device.executeShellCommand("cmd connectivity airplane-mode disable")
+            if (wifi > 0) device.executeShellCommand("svc wifi enable")
+            if (bluetooth == 1 && Settings.Global.getInt(context.contentResolver, "bluetooth_on", 0) == 0) {
+                device.executeShellCommand("cmd bluetooth_manager enable")
+            }
+        }
+    }
+
+    private fun hasDriveLayers(features: List<Int>, archive: Int): Boolean =
+        features.size == 4 && features[2] > 0 && features[3] > 0 &&
+            if (archive >= 0) features[archive] > 0 else features[0] > 0 && features[1] > 0
+
+    private fun splitArchive(source: File, point: LatLng, west: Double, east: Double): ByteArray {
+        val z = 14
+        val (x, row) = PmtilesReader.tileOf(point.lat, point.lng, z)
+        val tiles = (row - 2..row + 2).mapNotNull { y ->
+            PmtilesReader.tileBytes(source, z, x, y)?.let { PmtilesReader.tileId(z, x, y) to it }
+        }.sortedBy { it.first }
+        assertTrue(tiles.any { PmtilesReader.ROAD_LAYER in PmtilesReader.layerNames(it.second) })
+        var size = 0L
+        val entries = tiles.map { (id, tile) ->
+            PmtilesReader.Entry(id, size, tile.size.toLong(), 1).also { size += tile.size }
+        }
+        val directory = checkNotNull(PmtilesCompact.writeDirectory(entries, 2))
+        val original = checkNotNull(PmtilesReader.header(source))
+        val metadata = java.io.RandomAccessFile(source, "r").use { file ->
+            file.seek(original.metaOffset)
+            ByteArray(original.metaLength.toInt()).also(file::readFully)
+        }
+        val tileOffset = 127L + directory.size + metadata.size
+        val header = ByteBuffer.wrap(source.inputStream().use { it.readNBytes(127) }).order(ByteOrder.LITTLE_ENDIAN)
+        header.putLong(8, 127).putLong(16, directory.size.toLong()).putLong(24, 127L + directory.size)
+            .putLong(32, metadata.size.toLong()).putLong(40, tileOffset).putLong(48, 0)
+            .putLong(56, tileOffset).putLong(64, size).putLong(72, entries.size.toLong())
+            .putLong(80, entries.size.toLong()).putLong(88, entries.size.toLong())
+            .put(96, 1).put(97, 2).put(98, 1).put(100, z.toByte()).put(101, z.toByte()).put(118, z.toByte())
+            .putInt(102, (west * 1e7).toInt()).putInt(106, (43.72 * 1e7).toInt())
+            .putInt(110, (east * 1e7).toInt()).putInt(114, (43.76 * 1e7).toInt())
+            .putInt(119, (point.lng * 1e7).toInt()).putInt(123, (point.lat * 1e7).toInt())
+        return ByteArrayOutputStream().also { out ->
+            out.write(header.array())
+            out.write(directory)
+            out.write(metadata)
+            tiles.forEach { out.write(it.second) }
+        }.toByteArray()
+    }
+
+    private fun assertOfflineCarCrossing(archives: List<File>, points: List<LatLng>) {
+        lateinit var renderer: MapSnapshotter
+        val colors = listOf("#ff00ff", "#00ff00")
+        instrumentation.runOnMainSync {
+            MapLibre.getInstance(context)
+            val style = JSONObject(checkNotNull(offlineCarMapStyle(context, false, archives)))
+            for ((index, color) in colors.withIndex()) {
+                val id = regionalId(LOCAL_BASEMAP_SOURCE, index)
+                style.getJSONArray("layers").put(JSONObject(
+                    """{"id":"qa-road-$index","type":"line","source":"$id","source-layer":"transportation","paint":{"line-color":"$color","line-width":5}}""",
+                ))
+            }
+            renderer = MapSnapshotter(context, MapSnapshotter.Options(480, 320).withStyleBuilder(Style.Builder().fromJson(style.toString())))
+        }
+        val westIndex = archives.indexOfFirst { it.nameWithoutExtension == "west" }
+        val expected = listOf(setOf(westIndex), emptySet(), setOf(1 - westIndex), setOf(westIndex))
+        val inks = colors.map(android.graphics.Color::parseColor)
+        try {
+            for ((step, point) in points.withIndex()) {
+                val completed = CompletableFuture<org.maplibre.android.snapshotter.MapSnapshot>()
+                instrumentation.runOnMainSync {
+                    renderer.setCameraPosition(CameraPosition.Builder().target(MapLatLng(point.lat, point.lng)).zoom(15.4).build())
+                    renderer.start({ completed.complete(it) }, { completed.completeExceptionally(AssertionError(it)) })
+                }
+                val snapshot = completed.get(15, TimeUnit.SECONDS)
+                val found = mutableSetOf<Int>()
+                for (x in 20..455 step 2) for (y in 20..285 step 2) {
+                    val index = inks.indexOf(snapshot.bitmap.getPixel(x, y))
+                    if (index >= 0) found += index
+                }
+                assertTrue("Android Auto must render roads at ${point.lng}: $found", found.isNotEmpty() && found.containsAll(expected[step]))
+                instrumentation.waitForIdleSync()
+            }
+        } finally {
+            instrumentation.runOnMainSync { renderer.cancel() }
+        }
+    }
+
     private fun assertOfflineCarSnapshot() {
         val archive = checkNotNull(maps.installedFor(LatLng(43.7384, 7.4246), keepMounted = true))
         val completed = CompletableFuture<org.maplibre.android.snapshotter.MapSnapshot>()
@@ -228,7 +380,7 @@ class RegionDownloadDeviceTest {
         instrumentation.runOnMainSync {
             MapLibre.getInstance(context)
             LocalBasemapTiles.installIntoMapLibre()
-            val style = checkNotNull(offlineCarMapStyle(context, false, archive))
+            val style = checkNotNull(offlineCarMapStyle(context, false, listOf(archive)))
             val options = MapSnapshotter.Options(640, 400)
                 .withStyleBuilder(Style.Builder().fromJson(style))
                 .withCameraPosition(CameraPosition.Builder().target(MapLatLng(43.7384, 7.4246)).zoom(15.0).build())

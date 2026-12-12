@@ -4193,6 +4193,7 @@ private fun MapSurface(
             else org.astian.suite.maps.core.nav.RouteShields.points(r)
         },
         basemapArchive = state.basemapArchive,
+        basemapDriveArchives = state.basemapDriveArchives,
         onOpenPlaceTap = vm::onOpenPlaceTap,
         onRoadLimitKmh = vm::onOverlayRoadLimit,
         speedOverlayOn = speedOverlayArmed, // motion-armed with hysteresis - NEVER on the parked browse map

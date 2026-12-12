@@ -22,6 +22,7 @@ class AstianApp : Application(), coil.ImageLoaderFactory {
     @Inject lateinit var diag: DiagLog
     @Inject lateinit var http: okhttp3.OkHttpClient
     @Inject lateinit var locationProvider: org.astian.suite.maps.core.location.LocationProvider
+    @Inject lateinit var driveTilePrefetch: org.astian.suite.maps.offline.DriveTilePrefetch
     // Built here, before anything below asks for a link: the store applies the cached bundle's
     // pushed links as it is made, and the fonts and camera fetches at start read them.
     @Inject lateinit var calibrationStore: org.astian.suite.maps.core.config.CalibrationStore
@@ -118,6 +119,7 @@ class AstianApp : Application(), coil.ImageLoaderFactory {
         // CategoryFilter.enabled). Gates the ambient POI fan-out in GoogleMapsDataSource.
         org.astian.suite.maps.core.data.LowRamMode.enabled = org.astian.suite.maps.ui.MemoryPressure.lowRam
         org.astian.suite.maps.offline.StorageLocation.init(this)
+        driveTilePrefetch.start(CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO))
         org.astian.suite.maps.offline.RoadNameTileSource.install(this) // street names for LineNamer (issue #478)
         Units.init(this)
         // The desktop window size Google's requests describe: picked once per install, then kept

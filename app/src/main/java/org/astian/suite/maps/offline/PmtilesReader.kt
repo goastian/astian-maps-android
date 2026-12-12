@@ -123,6 +123,44 @@ object PmtilesReader {
         }.getOrNull()
     }
 
+    /** Reads compressed pages into the filesystem cache using the corridor's admission budget. */
+    internal fun warmTile(file: File, z: Int, x: Int, y: Int, reserve: (Int) -> Boolean): Boolean = runCatching {
+        RandomAccessFile(file, "r").use { input ->
+            if (!reserve(HEADER_LEN)) return false
+            val header = parseHeader(ByteArray(HEADER_LEN).also(input::readFully)) ?: return false
+            if (z !in header.minZoom..header.maxZoom) return false
+            val wanted = tileId(z, x, y)
+            var offset = header.rootOffset
+            var length = header.rootLength
+            repeat(4) {
+                if (length !in 1..48 * 1024 || offset < 0 || offset > input.length() - length) return false
+                if (!reserve(length.toInt())) return false
+                input.seek(offset)
+                val raw = ByteArray(length.toInt()).also(input::readFully)
+                val entry = decodeDirectory(raw, header.internalCompression, entryLimit = 2_048, inflatedLimit = 128 * 1024)
+                    ?.let { find(it, wanted) } ?: return false
+                if (entry.runLength > 0) {
+                    if (entry.length !in 1..128 * 1024 || entry.offset < 0) return false
+                    val tileOffset = header.tileDataOffset + entry.offset
+                    if (tileOffset < 0 || tileOffset > input.length() - entry.length) return false
+                    input.seek(tileOffset)
+                    val buffer = ByteArray(8 * 1024)
+                    var remaining = entry.length.toInt()
+                    while (remaining > 0) {
+                        val count = minOf(remaining, buffer.size)
+                        if (!reserve(count)) return false
+                        input.readFully(buffer, 0, count)
+                        remaining -= count
+                    }
+                    return true
+                }
+                offset = header.leafOffset + entry.offset
+                length = entry.length
+            }
+            false
+        }
+    }.getOrDefault(false)
+
     /** Byte ranges of an archive: a local file or an HTTP URL. Null when the range cannot be read. */
     fun interface RangeReader {
         fun read(offset: Long, length: Int): ByteArray?
@@ -350,15 +388,28 @@ object PmtilesReader {
         return decodeDirectory(raw, compression)
     }
 
-    private fun decodeDirectory(raw: ByteArray, compression: Int): List<Entry>? {
+    private fun decodeDirectory(raw: ByteArray, compression: Int, entryLimit: Int = 4_000_000, inflatedLimit: Int? = null): List<Entry>? {
         val bytes = when (compression) {
             COMPRESSION_NONE -> raw
-            COMPRESSION_GZIP -> GZIPInputStream(raw.inputStream()).use { it.readBytes() }
+            COMPRESSION_GZIP -> GZIPInputStream(raw.inputStream()).use { stream ->
+                if (inflatedLimit == null) stream.readBytes()
+                else {
+                    val buffer = ByteArray(inflatedLimit + 1)
+                    var used = 0
+                    while (used < buffer.size) {
+                        val n = stream.read(buffer, used, buffer.size - used)
+                        if (n == -1) break
+                        used += n
+                    }
+                    if (used > inflatedLimit) return null
+                    buffer.copyOf(used)
+                }
+            }
             else -> return null
         }
         val r = Varints(bytes)
         val n = r.next().toInt()
-        if (n <= 0 || n > 4_000_000) return null
+        if (n <= 0 || n > entryLimit) return null
         val ids = LongArray(n)
         var last = 0L
         for (i in 0 until n) { last += r.next(); ids[i] = last }

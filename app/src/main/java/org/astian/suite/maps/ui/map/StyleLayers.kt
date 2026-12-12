@@ -4,6 +4,9 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshotter
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.sources.Source
+import org.astian.suite.maps.offline.LOCAL_BASEMAP_SOURCE
+import org.astian.suite.maps.offline.REGIONAL_LAYER_SUFFIX
+import org.astian.suite.maps.offline.regionalId
 
 /**
  * The part of a loaded MapLibre style the palette functions need: a layer by id, a source by id,
@@ -33,4 +36,18 @@ class SnapshotterHost(private val snapshotter: MapSnapshotter, private val layer
      *  the style JSON it loaded, so the palette's blanket passes (label halos, landuse) run on the
      *  car too. Empty ids = only the named-layer passes, which is how it was until 2026-09-22. */
     override val layers: List<Layer> get() = layerIds.mapNotNull { getLayer(it) }
+}
+
+internal fun StyleLayers.additionalRegions(): List<StyleLayers> {
+    val byRegion = layers.mapNotNull { layer ->
+        layer.id.substringAfterLast(REGIONAL_LAYER_SUFFIX, "").toIntOrNull()?.let { it to layer }
+    }.groupBy({ it.first }, { it.second })
+    return byRegion.map { (index, regionalLayers) ->
+        object : StyleLayers {
+            override fun getLayer(id: String): Layer? = this@additionalRegions.getLayer(regionalId(id, index))
+            override fun getSource(id: String): Source? =
+                if (id == LOCAL_BASEMAP_SOURCE) this@additionalRegions.getSource(regionalId(id, index)) else null
+            override val layers = regionalLayers
+        }
+    }
 }
