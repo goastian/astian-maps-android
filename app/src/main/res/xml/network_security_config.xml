@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  All real traffic stays HTTPS-only (the platform default on targetSdk 35). The single exception is
-  localhost cleartext, so a dev can serve a routing-graph manifest from the workstation over
+  All real traffic stays HTTPS-only by default. The single exception is localhost cleartext,
+  so a dev can serve a routing-graph manifest from the workstation over
   `adb reverse` while testing offline routing. No production code talks to localhost.
 -->
 <network-security-config>

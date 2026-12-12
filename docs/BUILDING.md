@@ -67,5 +67,5 @@ their parsers, the open routers and the on-phone router, the navigation engine, 
 settings. `:app` is the Compose interface over MapLibre. `core/data/MapDataSource` is the seam
 between them. The module tree is in [`SPEC.md`](../SPEC.md) section 2.
 
-Toolchain: JDK 17, Gradle 9.8, AGP 9.4, Kotlin 2.4. The app compiles against SDK 37, targets
-35 and runs on Android 8 (SDK 26) and up.
+Toolchain: JDK 17, Gradle 9.8, AGP 9.4, Kotlin 2.4. The app compiles against and targets
+Android 17 (API 37). It runs on Android 8 (API 26) and up.

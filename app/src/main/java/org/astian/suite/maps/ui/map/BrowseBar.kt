@@ -1,5 +1,7 @@
 package org.astian.suite.maps.ui.map
 
+import android.os.Build
+import android.view.Gravity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -229,23 +231,31 @@ internal fun BottomPanel(
     driveHeight: androidx.compose.ui.unit.Dp? = null,
     content: @Composable () -> Unit,
 ) {
+    // On Android 17 the full-height dialog can place its bottom past the gesture bar.
+    // Let the window measure the driving panel and anchor that window to the bottom.
+    val wrapDrivePanel = driveHeight != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = driveHeight == null),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = driveHeight == null || wrapDrivePanel,
+        ),
     ) {
         if (driveHeight != null) {
             val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-            androidx.compose.runtime.SideEffect { window?.setDimAmount(0.16f) }
+            androidx.compose.runtime.SideEffect {
+                window?.setDimAmount(0.16f)
+                if (wrapDrivePanel) window?.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            }
         }
         val conf = androidx.compose.ui.platform.LocalConfiguration.current
         val side = driveHeight != null && conf.screenWidthDp > conf.screenHeightDp
         val shown = remember { MutableTransitionState(false) }
         shown.targetState = true
         val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismiss)
-        // A tap on the dimmed map closes the panel; Back is the key path (the Dialog's own).
+        // Taps in the empty part of the dialog dismiss it, as do outside taps and Back.
         Box(
-            Modifier
-                .fillMaxSize()
+            (if (wrapDrivePanel) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                 .pointerInput(Unit) { detectTapGestures { dismiss.value() } },
             contentAlignment = if (side) Alignment.BottomStart else Alignment.BottomCenter,
         ) {

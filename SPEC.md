@@ -6327,9 +6327,9 @@ and in `location-guard.yml`.
 
 - Toolchain: AGP 9.4.1 (Kotlin built in, no `kotlin-android` plugin), Kotlin 2.4.20, KSP 2.3.12,
   Gradle 9.8.0, Hilt 2.60.1, OkHttp 5.5.0, MapLibre 13.6.1, Compose, Java 17, compileSdk 37 in
-  every module, targetSdk 35, minSdk 26, a version catalog, R8 in the `release` build type. The
-  root `build.gradle.kts` pins the build tools' own libraries, none of which is in the app. CI
-  validates the Gradle wrapper jar.
+  every module, targetSdk 37 for the app and baseline profile generator, minSdk 26 for the app,
+  a version catalog, and R8 in the `release` build type. The root `build.gradle.kts` pins the
+  build tools' own libraries, none of which is in the app. CI validates the Gradle wrapper jar.
 - Channels. A push to `main` or `canary` builds and tests only. The nightly prerelease
   `v0.5.<run>` is cut by `ci.yml` at 10:30 UTC when `main` has moved, or on dispatch, titled
   `Astian Maps <version> nightly` with notes that open "Nightly build." `promote-stable.yml` (Mondays

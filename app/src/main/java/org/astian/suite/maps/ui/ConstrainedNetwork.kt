@@ -12,11 +12,9 @@ import android.net.NetworkCapabilities
  * that the declaration is only half of it: an app that claims to be satellite-optimized is also
  * expected to ADAPT and conserve on such a link. This is the detector behind that adaptation.
  *
- * Both signals are read by NAME through reflection rather than compiled against:
- * `NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED` is Android 16+ and `TRANSPORT_SATELLITE` is 15+,
- * while Astian Maps compiles against 35 and ships to minSdk 26. Reflection resolves them where they
- * exist and yields null everywhere else - no hardcoded framework integer that could silently
- * mean something different on another release, and no compileSdk bump for a two-field read.
+ * Both signals are read by name to check which fields the installed platform exposes.
+ * `NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED` and `TRANSPORT_SATELLITE` can also be present
+ * on older Android releases through SDK extensions. Missing fields yield null.
  */
 object ConstrainedNetwork {
 

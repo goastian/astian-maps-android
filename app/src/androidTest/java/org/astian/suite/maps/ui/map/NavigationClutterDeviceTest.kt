@@ -1,9 +1,15 @@
 package org.astian.suite.maps.ui.map
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.PointF
 import android.graphics.RectF
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.SystemClock
 import android.provider.Settings
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipInputStream
 import org.astian.suite.maps.R
 import org.astian.suite.maps.core.config.AstianLinks
+import org.astian.suite.maps.service.NavigationService
 import org.astian.suite.maps.ui.community.CommunityReports
 import org.astian.suite.maps.ui.community.IncidentRecoveryDeviceTest.IncidentServer
 import org.json.JSONObject
@@ -81,6 +88,47 @@ class NavigationClutterDeviceTest {
             awaitText(R.string.drive_map_no_detail)
             assertFalse(device.hasObject(By.text("Mapa descargado")))
             capture("airplane-no-detail")
+        }
+    }
+
+    @Test fun activeNavigationCanRequestAudioFocusInBackground() {
+        launch("en", Intent(context, NavigationUiTestActivity::class.java)) { activity ->
+            val service = Intent(context, NavigationService::class.java)
+            activity.onActivity { NavigationService.start(it) }
+            try {
+                val serviceManager = context.getSystemService(ActivityManager::class.java)
+                @Suppress("DEPRECATION")
+                fun navigatingInForeground() = serviceManager.getRunningServices(Int.MAX_VALUE).any {
+                    it.service.className == NavigationService::class.java.name && it.foreground
+                }
+                val serviceDeadline = SystemClock.elapsedRealtime() + 10_000
+                while (!navigatingInForeground() && SystemClock.elapsedRealtime() < serviceDeadline) {
+                    SystemClock.sleep(100)
+                }
+                assertTrue("Navigation service must be running before backgrounding the app", navigatingInForeground())
+                activity.onActivity { assertTrue(it.moveTaskToBack(true)) }
+                val stopDeadline = SystemClock.elapsedRealtime() + 15_000
+                while (activity.state.isAtLeast(Lifecycle.State.STARTED) && SystemClock.elapsedRealtime() < stopDeadline) {
+                    SystemClock.sleep(100)
+                }
+                assertEquals("Navigation activity must be stopped before requesting focus", Lifecycle.State.CREATED, activity.state)
+                assertTrue(navigatingInForeground())
+
+                val audio = context.getSystemService(AudioManager::class.java)
+                val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                    .build()
+                try {
+                    assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, audio.requestAudioFocus(focus))
+                } finally {
+                    audio.abandonAudioFocusRequest(focus)
+                }
+            } finally {
+                context.stopService(service)
+            }
         }
     }
 

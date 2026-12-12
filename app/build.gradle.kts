@@ -37,7 +37,7 @@ android {
         // Play's library record alone or also the signing certificate. Never a shipped path.
         applicationId = (project.findProperty("appId") as String?)?.takeIf { it.isNotBlank() } ?: "org.astian.suite.maps"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         // Overridable from CI: -PappVersionCode / -PappVersionName (ci.yml derives them from the
         // run number: 0.5.<run> / (2000+run)*10 since 2026-09-23 (0.4.<run> until 2026-10-08), the last digit being the chip
         // type in a per-chip build, see `splits` below). Defaults are local/dev only.
